@@ -14,11 +14,12 @@ import X from 'lucide-react/dist/esm/icons/x';
 import TrendingUp from 'lucide-react/dist/esm/icons/trending-up';
 import Ban from 'lucide-react/dist/esm/icons/ban';
 import RotateCcw from 'lucide-react/dist/esm/icons/rotate-ccw';
+import Trash2 from 'lucide-react/dist/esm/icons/trash-2';
 import Link from 'next/link';
 import { cn } from '@/lib/utils';
 import dynamic from 'next/dynamic';
 import { useQuery, useQueryClient, useMutation } from '@tanstack/react-query';
-import { getTransactionsByMonth, addTransaction } from '@/features/finance/services/financeService';
+import { getTransactionsByMonth, addTransaction, deleteTransaction } from '@/features/finance/services/financeService';
 import { getFeesByMonth, getAllExams } from '@/features/students/services/recordsService';
 import { useAuthStore } from '@/store/useAuthStore';
 import { FadeIn, SlideIn } from '@/components/ui/transition';
@@ -29,9 +30,12 @@ import { useGroups } from '@/features/groups/hooks/useGroups';
 import { useAllTeachersAttendance } from '@/features/teachers/hooks/useTeacherAttendance';
 import { teacherDeductionService } from '@/features/teachers/services/deductionService';
 import { computeTeacherSalaryStats } from '@/features/teachers/services/salaryCalculation';
+import { deleteTeacher } from '@/features/teachers/services/teacherService';
+import type { Teacher } from '@/types';
 
 const AddTransactionModal = dynamic(() => import('@/features/finance/components/AddTransactionModal'), { ssr: false });
 const TeacherDetailModal = dynamic(() => import('@/features/teachers/components/TeacherDetailModal'), { ssr: false });
+const AddStaffModal = dynamic(() => import('@/features/teachers/components/AddStaffModal'), { ssr: false });
 
 interface Transaction extends TransactionData {
     id: string;
@@ -58,6 +62,8 @@ export default function FinancePage() {
     const [isSalaryStatusOpen, setIsSalaryStatusOpen] = useState(false);
     const [selectedSalaryTeacher, setSelectedSalaryTeacher] = useState<typeof teachers[number] | null>(null);
     const [isSalaryTeacherOpen, setIsSalaryTeacherOpen] = useState(false);
+    const [editingTeacher, setEditingTeacher] = useState<Teacher | null>(null);
+    const [isEditStaffOpen, setIsEditStaffOpen] = useState(false);
     const [isDeficitOpen, setIsDeficitOpen] = useState(false);
     const [expandedDeficitTeacherId, setExpandedDeficitTeacherId] = useState<string | null>(null);
     const [isManagerDirectOpen, setIsManagerDirectOpen] = useState(false);
@@ -398,6 +404,7 @@ export default function FinancePage() {
                 isHybrid: stats.isHybrid,
                 partnershipPercentage: stats.partnershipPercentage,
                 directorReceivedTotal: stats.directorReceivedTotal,
+                handedOverTotal: stats.totalHandedOver,
                 basicSalary: stats.basicSalary,
                 examBonusTotal: stats.examProduction.totalEarned,
             };
@@ -413,19 +420,26 @@ export default function FinancePage() {
         };
     }, [filteredTransactions, teachers, selectedMonth, monthDeductions, allAttendanceMap, students, groups, allFees, exemptions, monthExams]);
 
-    // نصيب المدير من كل مدرس شراكة هذا الشهر: إجمالي ما استلمه المدير من مجموعته ناقص نصيب المدرس (حسب نسبته)
+    // الصافي الفعلي من كل مدرس هذا الشهر: المبلغ المستلم فعلاً من المدرس ناقص المبلغ الذي قبضه فعلاً كراتب
     const directorProfitByTeacher = useMemo(() => {
         return teacherPaymentStatus.all
-            .filter(t => (t.isPartnership || t.isHybrid) && t.directorReceivedTotal > 0)
+            .filter(t => t.handedOverTotal > 0 || t.paidAmount > 0)
             .map(t => {
-                const teacherShare = t.isHybrid ? Math.round((t.basicSalary + t.examBonusTotal) * 100) / 100 : t.basicSalary;
+                const actualReceived = Math.round(t.handedOverTotal * 100) / 100;
+                const actualPaid = Math.round(t.paidAmount * 100) / 100;
+                const accountingLabel = t.isHybrid
+                    ? `مزدوج ${t.partnershipPercentage}%`
+                    : t.isPartnership
+                        ? `نسبته ${t.partnershipPercentage}%`
+                        : 'راتب ثابت';
                 return {
                     teacherId: t.teacher.id,
                     teacherName: t.teacher.fullName,
-                    percentage: t.partnershipPercentage,
-                    directorReceivedTotal: t.directorReceivedTotal,
-                    teacherShare,
-                    directorProfit: Math.round((t.directorReceivedTotal - teacherShare) * 100) / 100,
+                    teacher: t.teacher,
+                    accountingLabel,
+                    actualReceived,
+                    actualPaid,
+                    directorProfit: Math.round((actualReceived - actualPaid) * 100) / 100,
                 };
             })
             .sort((a, b) => b.directorProfit - a.directorProfit);
@@ -591,6 +605,46 @@ export default function FinancePage() {
         }
     };
 
+    const activeSalaryTeacher = useMemo(
+        () => (selectedSalaryTeacher ? teachers.find(t => t.id === selectedSalaryTeacher.id) || selectedSalaryTeacher : null),
+        [selectedSalaryTeacher, teachers]
+    );
+
+    const deleteTeacherMutation = useMutation({
+        mutationFn: (id: string) => deleteTeacher(id),
+        onSuccess: () => {
+            queryClient.invalidateQueries({ queryKey: ['teachers'] });
+            setIsSalaryTeacherOpen(false);
+            setSelectedSalaryTeacher(null);
+        },
+    });
+
+    const deleteExpenseMutation = useMutation({
+        mutationFn: (id: string) => deleteTransaction(id),
+        onSuccess: (ok) => {
+            if (ok) {
+                queryClient.invalidateQueries({ queryKey: ['transactions', selectedMonth] });
+                queryClient.invalidateQueries({ queryKey: ['salary-payments'] });
+            } else {
+                alert('تعذر حذف المصروف، يرجى المحاولة مرة أخرى.');
+            }
+        },
+    });
+
+    const handleEditSalaryTeacher = (t: Teacher) => {
+        setIsSalaryTeacherOpen(false);
+        setTimeout(() => {
+            setEditingTeacher(t);
+            setIsEditStaffOpen(true);
+        }, 100);
+    };
+
+    const handleDeleteSalaryTeacher = (t: Teacher) => {
+        if (confirm(`هل أنت متأكد من حذف الموظف: ${t.fullName}؟`)) {
+            deleteTeacherMutation.mutate(t.id);
+        }
+    };
+
     if (!isClient) return null;
 
     return (
@@ -598,9 +652,20 @@ export default function FinancePage() {
             <AddTransactionModal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} onAdd={handleAddTransaction} />
 
             <TeacherDetailModal
-                teacher={selectedSalaryTeacher}
+                teacher={activeSalaryTeacher}
                 isOpen={isSalaryTeacherOpen}
                 onClose={() => setIsSalaryTeacherOpen(false)}
+                onEdit={handleEditSalaryTeacher}
+                onDelete={handleDeleteSalaryTeacher}
+            />
+
+            <AddStaffModal
+                isOpen={isEditStaffOpen}
+                onClose={() => {
+                    setIsEditStaffOpen(false);
+                    setEditingTeacher(null);
+                }}
+                initialTeacher={editingTeacher}
             />
 
             {/* Salary Status Modal */}
@@ -1253,8 +1318,8 @@ export default function FinancePage() {
                             <TrendingUp size={24} />
                         </div>
                         <div className="text-right">
-                            <h3 className="text-xl font-black text-gray-900">نصيبك من كل مدرس (شراكة)</h3>
-                            <p className="text-xs font-bold text-gray-400 mt-0.5">مرتبة من الأعلى نصيباً للأقل، عن شهر {months.find(m => m.value === selectedMonth)?.label || selectedMonth}</p>
+                            <h3 className="text-xl font-black text-gray-900">الصافي الفعلي من كل مدرس</h3>
+                            <p className="text-xs font-bold text-gray-400 mt-0.5">اضغط على أي مدرس لفتح ملفه بالكامل · عن شهر {months.find(m => m.value === selectedMonth)?.label || selectedMonth}</p>
                         </div>
                     </div>
                     <button onClick={() => setIsProfitBreakdownOpen(false)} className="w-10 h-10 rounded-full bg-gray-50 text-gray-400 hover:bg-gray-100 flex items-center justify-center transition-colors">
@@ -1265,36 +1330,44 @@ export default function FinancePage() {
                 <div className="p-6 overflow-y-auto no-scrollbar space-y-3">
                     {directorProfitByTeacher.length === 0 ? (
                         <div className="py-20 text-center text-gray-400 text-sm font-bold bg-gray-50/50 rounded-[32px] border-2 border-dashed border-gray-100">
-                            لا يوجد مدرسون بنظام الشراكة حصّلوا مبالغ هذا الشهر.
+                            لا توجد مبالغ مستلمة من المدرسين أو رواتب مصروفة هذا الشهر.
                         </div>
                     ) : (
                         directorProfitByTeacher.map((t, index) => (
-                            <div key={t.teacherId} className="bg-white rounded-2xl p-4 border border-green-100 shadow-sm flex items-center justify-between gap-3 hover:border-green-300 transition-all">
+                            <button
+                                key={t.teacherId}
+                                type="button"
+                                onClick={() => {
+                                    setSelectedSalaryTeacher(t.teacher);
+                                    setIsSalaryTeacherOpen(true);
+                                }}
+                                className={cn("w-full text-right bg-white rounded-2xl p-4 border shadow-sm flex items-center justify-between gap-3 transition-all cursor-pointer hover:shadow-md", t.directorProfit >= 0 ? "border-green-100 hover:border-green-300" : "border-red-100 hover:border-red-300")}
+                            >
                                 <div className="flex items-center gap-3 min-w-0">
-                                    <div className="shrink-0 w-7 h-7 rounded-full bg-green-50 text-green-700 flex items-center justify-center text-[11px] font-black">
+                                    <div className={cn("shrink-0 w-7 h-7 rounded-full flex items-center justify-center text-[11px] font-black", t.directorProfit >= 0 ? "bg-green-50 text-green-700" : "bg-red-50 text-red-700")}>
                                         {index + 1}
                                     </div>
                                     <div className="text-right min-w-0">
                                         <p className="font-black text-gray-900 text-sm truncate">{t.teacherName}</p>
-                                        <p className="text-[10px] text-gray-400 font-bold">
-                                            نسبته {t.percentage}% | استلمت منه {t.directorReceivedTotal.toLocaleString()} ج.م | نصيبه {t.teacherShare.toLocaleString()} ج.م
+                                        <p className="text-[10px] text-gray-500 font-bold">
+                                            {t.accountingLabel} | استلمت منه فعلاً {t.actualReceived.toLocaleString()} ج.م | قبض كراتب {t.actualPaid.toLocaleString()} ج.م
                                         </p>
                                     </div>
                                 </div>
-                                <p className="shrink-0 text-lg font-black text-green-700 font-sans">
+                                <p className={cn("shrink-0 text-lg font-black font-sans", t.directorProfit >= 0 ? "text-green-700" : "text-red-600")}>
                                     {t.directorProfit.toLocaleString()} <span className="text-[9px]">ج.م</span>
                                 </p>
-                            </div>
+                            </button>
                         ))
                     )}
                 </div>
 
                 <div className="p-6 bg-gray-50/50 border-t border-gray-50 shrink-0">
                     <div className="flex items-center justify-between">
-                        <div className="text-2xl font-black text-green-700 font-sans">
+                        <div className={cn("text-2xl font-black font-sans", totalDirectorProfitFromTeachers >= 0 ? "text-green-700" : "text-red-600")}>
                             {totalDirectorProfitFromTeachers.toLocaleString()} <span className="text-sm">ج.م</span>
                         </div>
-                        <p className="text-xs font-black text-gray-400">إجمالي نصيبك من كل المدرسين</p>
+                        <p className="text-xs font-black text-gray-400">إجمالي الصافي الفعلي من المدرسين</p>
                     </div>
                 </div>
             </SlideIn>
@@ -1353,9 +1426,24 @@ export default function FinancePage() {
                                                         <p className="text-xs font-bold text-gray-600 truncate">{txn.title}</p>
                                                         <p className="text-[10px] text-gray-400 font-bold">{txn.date}</p>
                                                     </div>
-                                                    <p className="shrink-0 text-sm font-black text-red-500 font-sans">
-                                                        {txn.amount.toLocaleString()} <span className="text-[9px]">ج.م</span>
-                                                    </p>
+                                                    <div className="flex items-center gap-2 shrink-0">
+                                                        <p className="text-sm font-black text-red-500 font-sans whitespace-nowrap">
+                                                            {txn.amount.toLocaleString()} <span className="text-[9px]">ج.م</span>
+                                                        </p>
+                                                        <button
+                                                            type="button"
+                                                            disabled={deleteExpenseMutation.isPending}
+                                                            onClick={() => {
+                                                                if (confirm(`هل أنت متأكد من حذف المصروف "${txn.title}" بمبلغ ${txn.amount.toLocaleString()} ج.م؟`)) {
+                                                                    deleteExpenseMutation.mutate(txn.id);
+                                                                }
+                                                            }}
+                                                            className="w-7 h-7 rounded-lg bg-red-50 text-red-500 hover:bg-red-500 hover:text-white flex items-center justify-center transition-colors disabled:opacity-50"
+                                                            title="حذف المصروف"
+                                                        >
+                                                            <Trash2 size={13} />
+                                                        </button>
+                                                    </div>
                                                 </div>
                                             ))}
                                         </div>

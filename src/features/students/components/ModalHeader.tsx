@@ -55,7 +55,7 @@ export default function ModalHeader({ student, onClose, onEdit }: { student: Stu
             <div className="text-right mt-2 md:mt-0">
                 <h2 className="text-xl md:text-2xl font-bold text-gray-900 mb-3">{student?.fullName}</h2>
 
-                <div className="flex items-center justify-end gap-3 flex-wrap">
+                <div className="flex items-center justify-start gap-3 flex-wrap">
                     {/* اسم المجموعة */}
                     <span className="text-blue-600 font-bold text-sm bg-blue-50 px-3 py-1.5 rounded-lg flex items-center gap-2">
                         <div className="w-1.5 h-1.5 rounded-full bg-blue-500 animate-pulse" />

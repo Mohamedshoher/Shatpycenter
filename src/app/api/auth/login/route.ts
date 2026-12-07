@@ -117,13 +117,16 @@ export async function POST(request: NextRequest) {
             }
             const { data: teacher, error } = await supabase
                 .from('teachers')
-                .select('id, full_name, password, role, responsible_sections')
+                .select('id, full_name, password, role, status, responsible_sections')
                 .eq('id', searchId)
                 .single();
 
             if (error || !teacher) {
                 const roleLabel = role === 'teacher' ? 'المعلم' : role === 'supervisor' ? 'المشرف' : 'السكرتيرة';
                 return NextResponse.json({ error: `${roleLabel} غير موجود في قاعدة البيانات` }, { status: 401 });
+            }
+            if (teacher.status === 'inactive') {
+                return NextResponse.json({ error: 'حسابك غير نشط حالياً. يرجى التواصل مع الإدارة.' }, { status: 403 });
             }
             if (teacher.password && teacher.password !== password) {
                 return NextResponse.json({ error: 'كلمة المرور غير صحيحة' }, { status: 401 });

@@ -20,9 +20,9 @@ import Trash2 from 'lucide-react/dist/esm/icons/trash-2'
 import Edit3 from 'lucide-react/dist/esm/icons/edit-3'
 import CircleDollarSign from 'lucide-react/dist/esm/icons/circle-dollar-sign'
 import Loader from 'lucide-react/dist/esm/icons/loader'
-import Layers from 'lucide-react/dist/esm/icons/layers';
 import StickyNote from 'lucide-react/dist/esm/icons/sticky-note';
-import UserMinus from 'lucide-react/dist/esm/icons/user-minus';
+import ChevronRight from 'lucide-react/dist/esm/icons/chevron-right';
+import ChevronLeft from 'lucide-react/dist/esm/icons/chevron-left';
 
 // ==========================================
 // 3. استيراد الأنواع (Types) والخطافات (Hooks) والخدمات (Services)
@@ -37,14 +37,11 @@ import { useTeacherAttendance } from '@/features/teachers/hooks/useTeacherAttend
 import { getTeacherAttendance, TeacherAttendanceStatus } from '@/features/teachers/services/attendanceService';
 import { getFeesByMonth, deleteFeeRecord, getAllExams } from '@/features/students/services/recordsService';
 import { getTeacherHandovers, getTeacherSalaryPayments, deleteTransaction, addTransaction } from '@/features/finance/services/financeService';
-import { updateGroup } from '@/features/groups/services/groupService';
 import { createNotification } from '@/features/notifications/services/notificationService';
 import { useTeacherDashboard } from '@/features/teachers/hooks/useTeacherDashboard';
 import { TeacherDeficitModal, DeficitTab } from './TeacherDeficitModal';
-import { TeacherGroupsTab } from './TeacherGroupsTab';
 import { TeacherAgreementTab } from './TeacherAgreementTab';
 import { TeacherNotesTab } from './TeacherNotesTab';
-import { TeacherExternalStudentsTab } from './TeacherExternalStudentsTab';
 import { getErrorMessage } from '@/lib/error-message';
 
 // ==========================================
@@ -258,7 +255,6 @@ export default function TeacherDetailModal({
         collectionHistoryMapped = [],
         totalHandedOver = 0,
         collectionOverage = 0,
-        externalCreditedStudents = [],
         salaryStats = {
             basicSalary: 0,
             attendanceBasedSalary: 0,
@@ -457,28 +453,6 @@ export default function TeacherDetailModal({
 
         const whatsappUrl = getWhatsAppUrl(teacher.phone, report);
         window.open(whatsappUrl, '_blank');
-    };
-
-    // 7. إسناد مجموعة للمعلم
-    const handleAssignGroup = async (groupId: string) => {
-        if (!teacher) return;
-        try {
-            await updateGroup(groupId, { teacherId: teacher.id });
-            queryClient.invalidateQueries({ queryKey: ['groups'] });
-        } catch (error) {
-            console.error('Error assigning group:', error);
-        }
-    };
-
-    // 8. سحب مجموعة من المعلم
-    const handleRemoveGroup = async (groupId: string) => {
-        if (!teacher || !confirm('هل أنت متأكد من سحب هذه المجموعة من المعلم؟')) return;
-        try {
-            await updateGroup(groupId, { teacherId: null });
-            queryClient.invalidateQueries({ queryKey: ['groups'] });
-        } catch (error) {
-            console.error('Error removing group:', error);
-        }
     };
 
     // 9. إرسال مبلغ تحصيل (تسليم النقدية)
@@ -713,16 +687,13 @@ export default function TeacherDetailModal({
         { id: 'collection', label: 'التحصيل', icon: CircleDollarSign },
         { id: 'attendance', label: 'الحضور', icon: Calendar },
         { id: 'payroll', label: 'الراتب', icon: CreditCard },
-        { id: 'groups', label: 'المجموعات', icon: Layers },
-        { id: 'external', label: 'طلاب خارجيون', icon: UserMinus },
         { id: 'agreement', label: 'الاتفاق', icon: FileText },
         { id: 'notes', label: 'ملحوظات', icon: StickyNote },
     ].filter(tab => {
-        // المشرف ممنوع من رؤية التحصيل/الراتب/الطلاب الخارجيين الخاصين بمعلم آخر، لكنه يقدر
+        // المشرف ممنوع من رؤية التحصيل/الراتب الخاصين بمعلم آخر، لكنه يقدر
         // يشوف تحصيله وراتبه هو في ملفه الشخصي (لما يفتح سجله هو نفسه)
         const isOwnProfile = user?.role === 'supervisor' && teacher?.id === user?.teacherId;
-        if (user?.role === 'supervisor' && !isOwnProfile) return tab.id !== 'payroll' && tab.id !== 'collection' && tab.id !== 'external';
-        if (user?.role === 'teacher') return tab.id !== 'external';
+        if (user?.role === 'supervisor' && !isOwnProfile) return tab.id !== 'payroll' && tab.id !== 'collection';
         return true;
     });
 
@@ -731,21 +702,6 @@ export default function TeacherDetailModal({
     // ==========================================
     const renderTabContent = () => {
         switch (activeTab) {
-            // ----------------------------------------
-            // تبويب المجموعات (Groups)
-            // ----------------------------------------
-            case 'groups':
-                return (
-                    <TeacherGroupsTab
-                        teacher={teacher}
-                        groups={groups || []}
-                        students={students || []}
-                        teachers={teachers || []}
-                        isDirector={isDirector}
-                        onAssignGroup={handleAssignGroup}
-                        onRemoveGroup={handleRemoveGroup}
-                    />
-                );
             // ----------------------------------------
             // تبويب التحصيل (Collection)
             // ----------------------------------------
@@ -783,16 +739,6 @@ export default function TeacherDetailModal({
                             totalPaid={totalPaid}
                         />
                     </Suspense>
-                );
-            // ----------------------------------------
-            // تبويب الطلاب الخارجيين (مستحقات من طلاب سابقين)
-            // ----------------------------------------
-            case 'external':
-                return (
-                    <TeacherExternalStudentsTab
-                        students={externalCreditedStudents}
-                        monthLabel={selectedMonth}
-                    />
                 );
             // --------------------------------------------------------------------------------
             // تبويب الحضور والانصراف (Attendance)
@@ -896,27 +842,66 @@ export default function TeacherDetailModal({
             >
                 <div className="bg-white rounded-[40px] md:rounded-[56px] shadow-2xl overflow-hidden flex flex-col border border-white/20 w-full max-w-full md:max-w-7xl h-[90vh] md:h-[90vh]">
                     {/* رأس النافذة (Header) */}
-                    <div className="p-4 md:p-6 relative bg-white border-b border-gray-50 shrink-0">
+                    <div className="p-3.5 md:p-5 relative bg-white border-b border-gray-50 shrink-0 space-y-2.5">
+                        {/* الصف الأول: الاسم وزر الإغلاق */}
                         <div className="flex items-center justify-between gap-2">
-                            <button onClick={onClose} className="w-8 h-8 md:w-10 md:h-10 bg-slate-100/80 rounded-xl md:rounded-2xl flex items-center justify-center text-slate-500 hover:bg-slate-200 hover:text-slate-900 transition-all shrink-0">
-                                <X size={18} className="md:w-5 md:h-5" />
-                            </button>
-                            <div className="flex flex-row items-center gap-2 min-w-0 flex-1 justify-end">
+                            <div className="flex items-center gap-2 min-w-0">
                                 <h2 className="text-base md:text-2xl font-black text-slate-900 truncate leading-tight">{teacher!.fullName}</h2>
-                                {isDirector ? (
-                                    <div className="flex flex-row items-center gap-1 shrink-0">
-                                        {user?.role === 'director' && (
-                                            <>
-                                                <button onClick={() => onDelete?.(teacher!)} className="w-7 h-7 md:w-9 md:h-9 flex items-center justify-center text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition-all" title="حذف"><Trash2 size={14} className="md:w-[18px] md:h-[18px]" /></button>
-                                                <button onClick={() => onEdit?.(teacher!)} className="w-7 h-7 md:w-9 md:h-9 flex items-center justify-center text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-all" title="تعديل"><Edit3 size={14} className="md:w-[18px] md:h-[18px]" /></button>
-                                            </>
-                                        )}
-                                        <a href={`tel:${teacher!.phone}`} className="w-7 h-7 md:w-9 md:h-9 flex items-center justify-center text-slate-400 hover:text-blue-500 hover:bg-blue-50 rounded-lg transition-all" title="اتصال"><Phone size={14} className="md:w-[18px] md:h-[18px]" /></a>
-                                    </div>
-                                ) : (
-                                    <p className="text-blue-500 font-bold text-[10px] md:text-sm whitespace-nowrap">الملف الشخصي</p>
+                                {!isDirector && (
+                                    <span className="text-blue-500 font-bold text-[10px] md:text-xs whitespace-nowrap bg-blue-50 px-2.5 py-0.5 rounded-full">الملف الشخصي</span>
                                 )}
                             </div>
+                            <button onClick={onClose} className="w-8 h-8 md:w-10 md:h-10 bg-slate-100/80 rounded-xl md:rounded-2xl flex items-center justify-center text-slate-500 hover:bg-slate-200 hover:text-slate-900 transition-all shrink-0" title="إغلاق">
+                                <X size={18} className="md:w-5 md:h-5" />
+                            </button>
+                        </div>
+
+                        {/* الصف الثاني تحت الاسم: مقسوم بين اختيار الشهر الموحد (يمين) وأيقونات المسح والتعديل والاتصال (يسار) */}
+                        <div className={cn("grid gap-1.5 md:gap-4 items-center", isDirector ? "grid-cols-[1.45fr_1fr] md:grid-cols-2" : "grid-cols-1")}>
+                            <div className="flex flex-row-reverse items-center justify-between bg-slate-50 px-1 py-1 md:px-3 md:py-1.5 rounded-2xl border border-slate-100 gap-0.5 md:gap-1.5 min-w-0 h-10 md:h-12">
+                                <button
+                                    type="button"
+                                    onClick={() => updateMonth(-1)}
+                                    className="w-6 h-7 md:w-9 md:h-9 flex items-center justify-center rounded-xl bg-white border border-slate-100 text-slate-500 hover:bg-slate-100 transition-all shrink-0"
+                                    title="الشهر السابق"
+                                >
+                                    <ChevronRight size={14} className="md:w-4 md:h-4" />
+                                </button>
+
+                                <div className="flex-1 min-w-0 flex justify-center">
+                                    <div className="bg-white px-1.5 md:px-4 py-1 md:py-1.5 rounded-xl border border-slate-100 text-[11px] md:text-sm font-black flex items-center justify-center gap-1 md:gap-1.5 text-slate-700 relative w-full max-w-[170px] md:max-w-[240px] shadow-2xs">
+                                        <span className="whitespace-nowrap shrink-0" dir="ltr">{selectedMonthRaw}</span>
+                                        <Calendar size={12} className="text-teal-500 shrink-0 md:w-3.5 md:h-3.5" />
+                                        <input
+                                            type="month"
+                                            className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
+                                            value={selectedMonthRaw}
+                                            onChange={(e) => updateMonth(e.target.value)}
+                                        />
+                                    </div>
+                                </div>
+
+                                <button
+                                    type="button"
+                                    onClick={() => updateMonth(currentMonthRaw)}
+                                    className="w-6 h-7 md:w-9 md:h-9 flex items-center justify-center rounded-xl bg-white border border-slate-100 text-slate-500 hover:bg-slate-100 transition-all shrink-0"
+                                    title="الشهر الحالي"
+                                >
+                                    <ChevronLeft size={14} className="md:w-4 md:h-4" />
+                                </button>
+                            </div>
+
+                            {isDirector && (
+                                <div className="flex items-center justify-evenly bg-slate-50 px-2 rounded-2xl border border-slate-100 h-10 md:h-12">
+                                    {user?.role === 'director' && (
+                                        <>
+                                            <button onClick={() => onDelete?.(teacher!)} className="flex-1 h-8 md:h-9 flex items-center justify-center text-slate-500 hover:text-red-500 hover:bg-red-50 rounded-xl transition-all" title="حذف"><Trash2 size={16} className="md:w-[18px] md:h-[18px]" /></button>
+                                            <button onClick={() => onEdit?.(teacher!)} className="flex-1 h-8 md:h-9 flex items-center justify-center text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded-xl transition-all" title="تعديل"><Edit3 size={16} className="md:w-[18px] md:h-[18px]" /></button>
+                                        </>
+                                    )}
+                                    <a href={`tel:${teacher!.phone}`} className="flex-1 h-8 md:h-9 flex items-center justify-center text-slate-500 hover:text-blue-500 hover:bg-blue-50 rounded-xl transition-all" title="اتصال"><Phone size={16} className="md:w-[18px] md:h-[18px]" /></a>
+                                </div>
+                            )}
                         </div>
                     </div>
 

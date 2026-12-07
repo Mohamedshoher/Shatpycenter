@@ -908,11 +908,11 @@ export default function ExamsReportPage() {
                                                                     onClick={() => setPerformanceDetailTarget({ groupId: data.id, type })}
                                                                     className="flex items-center gap-2 w-full text-right active:scale-[0.98] transition-transform"
                                                                 >
-                                                                    <div className="flex items-center justify-between gap-1.5 w-28 shrink-0">
-                                                                        <span className="text-[11px] font-bold text-gray-400 truncate">{label}</span>
+                                                                    <div className="flex items-center gap-1.5 shrink-0">
+                                                                        <span className="w-11 text-[11px] font-bold text-gray-400 whitespace-nowrap">{label}</span>
                                                                         <span
                                                                             title="نسبة الحاصلين على ممتاز أو جيد جداً من إجمالي المجموعة"
-                                                                            className={cn("text-[10px] font-black px-1.5 py-0.5 rounded-md border font-sans shrink-0", badgeColor)}
+                                                                            className={cn("min-w-[38px] text-center text-[10px] font-black px-1.5 py-0.5 rounded-md border font-sans shrink-0", badgeColor)}
                                                                         >
                                                                             {highRate}%
                                                                         </span>
@@ -942,11 +942,11 @@ export default function ExamsReportPage() {
                                                             onClick={() => setPerformanceDetailTarget({ groupId: data.id, type: 'none' })}
                                                             className="flex items-center gap-2 w-full text-right active:scale-[0.98] transition-transform"
                                                         >
-                                                            <div className="flex items-center justify-between gap-1.5 w-28 shrink-0">
-                                                                <span className="text-[11px] font-bold text-red-500 truncate">لم يختبر</span>
+                                                            <div className="flex items-center gap-1.5 shrink-0">
+                                                                <span className="w-11 text-[11px] font-bold text-red-500 whitespace-nowrap">لم يختبر</span>
                                                                 <span
                                                                     title="نسبة الطلاب الذين لم يختبروا أي اختبار من إجمالي المجموعة"
-                                                                    className="text-[10px] font-black px-1.5 py-0.5 rounded-md border font-sans bg-red-50 text-red-600 border-red-200 shrink-0"
+                                                                    className="min-w-[38px] text-center text-[10px] font-black px-1.5 py-0.5 rounded-md border font-sans bg-red-50 text-red-600 border-red-200 shrink-0"
                                                                 >
                                                                     {data.notTestedAllRate}%
                                                                 </span>

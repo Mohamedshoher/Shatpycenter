@@ -39,8 +39,16 @@ export default function LoginForm() {
     const [showPassword, setShowPassword] = useState(false);
     const [selectedTeacherId, setSelectedTeacherId] = useState('');
     const [phone, setPhone] = useState('');
+    const [sessionNotice, setSessionNotice] = useState(false);
 
     useEffect(() => {
+        try {
+            const params = new URLSearchParams(window.location.search);
+            if (params.get('reason') === 'session_changed') {
+                setSessionNotice(true);
+            }
+        } catch { /* لا شيء */ }
+
         const savedMainTab = localStorage.getItem('shatibi_last_main_tab') as MainTab | null;
         const savedRoleTab = localStorage.getItem('shatibi_last_role_tab') as RoleTab | 'schedule_secretary' | null;
         const savedTeacherId = localStorage.getItem('shatibi_last_teacher_id');
@@ -247,6 +255,14 @@ export default function LoginForm() {
                             </button>
                         </div>
                     </div>
+
+                    {/* تنبيه تحديث الصلاحية أو إيقاف الحساب */}
+                    {sessionNotice && !error && (
+                        <div className="p-3 bg-amber-50 text-amber-800 text-xs rounded-xl text-center border border-amber-200 font-bold flex items-center justify-center gap-2">
+                            <AlertCircle size={16} className="text-amber-600 shrink-0" />
+                            <span>تم تحديث صلاحية أو حالة حسابك، يرجى تسجيل الدخول مرة أخرى.</span>
+                        </div>
+                    )}
 
                     {/* تنبيه الخطأ عند الفشل */}
                     {error && (

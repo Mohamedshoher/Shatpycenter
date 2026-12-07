@@ -1,4 +1,4 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import Trash2    from 'lucide-react/dist/esm/icons/trash-2';
 import Pencil    from 'lucide-react/dist/esm/icons/pencil';
 import X         from 'lucide-react/dist/esm/icons/x';
@@ -1100,6 +1100,7 @@ function StudentExamChartModal({
 }) {
     const [chartMode, setChartMode] = useState<'monthly' | 'exam'>('monthly');
     const [activeIdx, setActiveIdx] = useState<number | null>(null);
+    const chartScrollRef = useRef<HTMLDivElement>(null);
 
     const hex = TYPE_CHART_HEX[activeChartType];
     const cfg = TYPE_CONFIG[activeChartType];
@@ -1209,14 +1210,28 @@ function StudentExamChartModal({
             ? `${linePath} L ${coords[coords.length - 1].x} ${padTop + plotH} L ${coords[0].x} ${padTop + plotH} Z`
             : '';
 
-    const selectedIndex =
-        activeIdx !== null && activeIdx < coords.length
-            ? activeIdx
+    const currentMonthIdx = points.findIndex((p) => p.id === currentMonth);
+    const defaultIdx =
+        chartMode === 'monthly' && currentMonthIdx !== -1
+            ? currentMonthIdx
             : coords.length > 0
             ? coords.length - 1
             : null;
+    const selectedIndex =
+        activeIdx !== null && activeIdx < coords.length ? activeIdx : defaultIdx;
     const selectedCoord = selectedIndex !== null ? coords[selectedIndex] : null;
     const gradId = `exam-area-grad-${activeChartType === 'جديد' ? 'new' : activeChartType === 'ماضي قريب' ? 'near' : 'far'}`;
+
+    useEffect(() => {
+        setActiveIdx(null);
+        const frame = requestAnimationFrame(() => {
+            const el = chartScrollRef.current;
+            if (el) {
+                el.scrollLeft = el.scrollWidth;
+            }
+        });
+        return () => cancelAnimationFrame(frame);
+    }, [activeChartType, chartMode, points.length]);
 
     return (
         <div
@@ -1236,11 +1251,11 @@ function StudentExamChartModal({
                             <BarChart3 size={18} className="text-white" />
                         </div>
                         <div className="min-w-0">
-                            <h3 className="font-black text-sm sm:text-base truncate">
-                                منحنى مستوى الطالب بالأسطر · {studentName}
+                            <h3 className="font-black text-base sm:text-lg leading-snug">
+                                {studentName}
                             </h3>
-                            <p className="text-[11px] text-white/80 font-bold">
-                                من دخول الطالب ({fmt(rangeStartDate)}) إلى اليوم ({fmt(todayStr)}) · يُحتسب الممتاز والجيد جداً والجيد فقط
+                            <p className="text-[11px] sm:text-xs text-white/85 font-bold mt-0.5">
+                                من {fmt(rangeStartDate)} إلى {fmt(todayStr)}
                             </p>
                         </div>
                     </div>
@@ -1392,7 +1407,7 @@ function StudentExamChartModal({
                                 </div>
                             )}
 
-                            <div className="overflow-x-auto" dir="ltr">
+                            <div ref={chartScrollRef} className="overflow-x-auto" dir="ltr">
                                 <svg
                                     viewBox={`0 0 ${svgW} ${svgH}`}
                                     className="w-full h-auto select-none"
@@ -1471,7 +1486,6 @@ function StudentExamChartModal({
                                             <g
                                                 key={c.pt.id}
                                                 className="cursor-pointer"
-                                                onMouseEnter={() => setActiveIdx(idx)}
                                                 onClick={() => setActiveIdx(idx)}
                                             >
                                                 <rect

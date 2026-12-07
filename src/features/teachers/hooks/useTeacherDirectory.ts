@@ -14,6 +14,7 @@ export interface TeacherDirectoryEntry {
 export const useTeacherDirectory = () => {
     return useQuery<TeacherDirectoryEntry[]>({
         queryKey: ['teachers-directory'],
+        staleTime: 0,
         queryFn: async () => {
             const res = await fetch('/api/teachers/directory');
             if (!res.ok) return [];

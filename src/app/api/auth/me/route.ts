@@ -1,11 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getSession } from '@/lib/auth-server';
+import { getSession, validateStaffSession, unauthorizedWithClearedCookie } from '@/lib/auth-server';
 import type { User } from '@/types';
 
 export async function GET(request: NextRequest) {
     const session = await getSession(request);
     if (!session) {
         return NextResponse.json({ user: null }, { status: 401 });
+    }
+
+    const isStillValid = await validateStaffSession(session);
+    if (!isStillValid) {
+        return unauthorizedWithClearedCookie('تم تحديث صلاحية أو حالة حسابك، يرجى تسجيل الدخول مرة أخرى');
     }
 
     const user: User = {

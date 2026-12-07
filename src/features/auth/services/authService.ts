@@ -31,17 +31,34 @@ export const logout = async () => {
     await clearPersistedQueryCache();
 };
 
+export type SessionCheckResult =
+    | { status: 'valid'; user: User }
+    | { status: 'invalid' }
+    | { status: 'unreachable' };
+
+/**
+ * فحص حالة الجلسة على الخادم مع التمييز بين انتهاء/إبطال الجلسة (401/403) وانقطاع الشبكة
+ */
+export const verifyCurrentSession = async (): Promise<SessionCheckResult> => {
+    try {
+        const res = await fetch('/api/auth/me', { cache: 'no-store' });
+        if (res.status === 401 || res.status === 403) {
+            return { status: 'invalid' };
+        }
+        if (!res.ok) return { status: 'unreachable' };
+        const body = await res.json();
+        if (!body?.user) return { status: 'invalid' };
+        return { status: 'valid', user: body.user as User };
+    } catch {
+        return { status: 'unreachable' };
+    }
+};
+
 /**
  * جلب بيانات المستخدم الحالي من الجلسة الفعلية على الخادم (Cookie آمن)
  * يُستخدم للتحقق من صحة الجلسة بدل الثقة العمياء بما هو مخزَّن في localStorage
  */
 export const getCurrentSession = async (): Promise<User | null> => {
-    try {
-        const res = await fetch('/api/auth/me', { cache: 'no-store' });
-        if (!res.ok) return null;
-        const body = await res.json();
-        return body.user as User;
-    } catch {
-        return null;
-    }
+    const result = await verifyCurrentSession();
+    return result.status === 'valid' ? result.user : null;
 };

@@ -1,9 +1,8 @@
 "use client";// غياب المدرسين وحضورهم 
 
 import { FadeIn, SlideIn } from '@/components/ui/transition';
-import Calendar from 'lucide-react/dist/esm/icons/calendar'
-import ChevronRight from 'lucide-react/dist/esm/icons/chevron-right'
-import ChevronLeft from 'lucide-react/dist/esm/icons/chevron-left'
+import CalendarX from 'lucide-react/dist/esm/icons/calendar-x'
+import Award from 'lucide-react/dist/esm/icons/award'
 import ChevronsRight from 'lucide-react/dist/esm/icons/chevrons-right'
 import ChevronsLeft from 'lucide-react/dist/esm/icons/chevrons-left'
 import X from 'lucide-react/dist/esm/icons/x'
@@ -76,152 +75,119 @@ export const TeacherAttendanceTab = ({
 
     return (
         <div className="space-y-6">
-            {/* شريط اختيار الشهر وتعيمد الغياب */}
-            <div className="flex flex-row-reverse items-center justify-between bg-white p-2 md:p-4 rounded-2xl md:rounded-3xl border border-gray-100 shadow-sm gap-2">
+            {/* صف واحد يجمع الغياب والمكافآت وتعميد الغياب بالأيقونات والأرقام فقط */}
+            <div className={cn("grid gap-2 md:gap-4 items-stretch", isTeacher ? "grid-cols-2" : "grid-cols-3")}>
+                {/* كرت الغياب */}
+                <div
+                    className="bg-white p-2.5 md:p-4 rounded-2xl md:rounded-[28px] border border-gray-100 shadow-sm flex items-center justify-center gap-2 md:gap-3 min-w-0"
+                    title="الغياب"
+                    aria-label="الغياب"
+                >
+                    <div className="w-8 h-8 md:w-10 md:h-10 bg-red-50 rounded-xl flex items-center justify-center text-red-500 shrink-0">
+                        <CalendarX size={16} className="md:w-5 md:h-5" />
+                    </div>
+                    <span className="text-base md:text-2xl font-black text-red-600 font-sans truncate">{Number(totalAbsenceDays)}</span>
+                </div>
+
+                {/* كرت المكافآت */}
+                <div
+                    className="bg-white p-2.5 md:p-4 rounded-2xl md:rounded-[28px] border border-gray-100 shadow-sm flex items-center justify-center gap-2 md:gap-3 min-w-0"
+                    title="المكافآت"
+                    aria-label="المكافآت"
+                >
+                    <div className="w-8 h-8 md:w-10 md:h-10 bg-green-50 rounded-xl flex items-center justify-center text-green-500 shrink-0">
+                        <Award size={16} className="md:w-5 md:h-5" />
+                    </div>
+                    <span className="text-base md:text-2xl font-black text-green-600 font-sans truncate">{Number(totalRewardDays)}</span>
+                </div>
+
+                {/* كرت تعميد الغياب - أيقونات فقط للمدير والمشرف */}
                 {!isTeacher && (
-                    <div className="flex items-center gap-1.5 shrink-0">
-                        <button
-                            onClick={async () => {
-                                const now = new Date();
-                                const currentMonthRaw = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-                                if (selectedMonthRaw !== currentMonthRaw) {
-                                    alert('تعميد الغياب يعمل فقط على الشهر الحالي.');
-                                    return;
-                                }
-                                if (!confirm('هل أنت متأكد من تعميد الغياب من أول الشهر حتى قبل اليوم الحالي (واليوم نفسه يُسجَّل حضوراً)؟')) return;
+                    <div
+                        className="bg-white p-2 md:p-3 rounded-2xl md:rounded-[28px] border border-gray-100 shadow-sm flex items-center justify-center gap-1.5 md:gap-2 min-w-0"
+                        title="تعميد الغياب"
+                        aria-label="تعميد الغياب"
+                    >
+                        <div className="flex items-center justify-center gap-1.5 w-full">
+                            <button
+                                onClick={async () => {
+                                    const now = new Date();
+                                    const currentMonthRaw = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+                                    if (selectedMonthRaw !== currentMonthRaw) {
+                                        alert('تعميد الغياب يعمل فقط على الشهر الحالي.');
+                                        return;
+                                    }
+                                    if (!confirm('هل أنت متأكد من تعميد الغياب من أول الشهر حتى قبل اليوم الحالي (واليوم نفسه يُسجَّل حضوراً)؟')) return;
 
-                                const [yearStr, monthStr] = selectedMonthRaw.split('-');
-                                const year = parseInt(yearStr);
-                                const month = parseInt(monthStr);
-                                const today = now.getDate();
-                                const firstDay = new Date(year, month - 1, 1);
-                                const startOffset = (firstDay.getDay() + 1) % 7;
+                                    const [yearStr, monthStr] = selectedMonthRaw.split('-');
+                                    const year = parseInt(yearStr);
+                                    const month = parseInt(monthStr);
+                                    const today = now.getDate();
+                                    const firstDay = new Date(year, month - 1, 1);
+                                    const startOffset = (firstDay.getDay() + 1) % 7;
 
-                                for (let day = 1; day < today; day++) {
-                                    const weekDayIdx = (day - 1 + startOffset) % 7;
-                                    if (weekDayIdx === 5 || weekDayIdx === 6) continue;
-                                    const dateStr = `${selectedMonthRaw}-${String(day).padStart(2, '0')}`;
+                                    for (let day = 1; day < today; day++) {
+                                        const weekDayIdx = (day - 1 + startOffset) % 7;
+                                        if (weekDayIdx === 5 || weekDayIdx === 6) continue;
+                                        const dateStr = `${selectedMonthRaw}-${String(day).padStart(2, '0')}`;
+                                        try {
+                                            await updateAttendanceAsync({ date: dateStr, status: 'absent', notes: 'غياب يدوي (تعميد غياب من أول الشهر)' });
+                                        } catch {}
+                                    }
+
+                                    const todayDateStr = `${selectedMonthRaw}-${String(today).padStart(2, '0')}`;
                                     try {
-                                        await updateAttendanceAsync({ date: dateStr, status: 'absent', notes: 'غياب يدوي (تعميد غياب من أول الشهر)' });
+                                        await updateAttendanceAsync({ date: todayDateStr, status: 'present' });
                                     } catch {}
-                                }
 
-                                const todayDateStr = `${selectedMonthRaw}-${String(today).padStart(2, '0')}`;
-                                try {
-                                    await updateAttendanceAsync({ date: todayDateStr, status: 'present' });
-                                } catch {}
+                                    alert('تم تعميد الغياب من أول الشهر حتى الأمس، وتسجيل اليوم الحالي حضوراً');
+                                }}
+                                className="flex-1 md:flex-none flex items-center justify-center h-8 md:w-10 md:h-10 rounded-xl border border-red-100 text-red-600 bg-red-50 hover:bg-red-100 hover:border-red-200 transition-all shrink-0"
+                                title="تعميد غياب من أول الشهر حتى الأمس (واليوم حضور)"
+                            >
+                                <ChevronsRight size={15} />
+                            </button>
+                            <button
+                                onClick={async () => {
+                                    const now = new Date();
+                                    const currentMonthRaw = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+                                    if (selectedMonthRaw !== currentMonthRaw) {
+                                        alert('تعميد الغياب يعمل فقط على الشهر الحالي.');
+                                        return;
+                                    }
+                                    if (!confirm('هل أنت متأكد من تعميد الغياب لبقية أيام الشهر (من الغد)؟')) return;
 
-                                alert('تم تعميد الغياب من أول الشهر حتى الأمس، وتسجيل اليوم الحالي حضوراً');
-                            }}
-                            className="flex items-center justify-center w-9 h-9 rounded-xl border border-red-100 text-red-600 bg-red-50 hover:bg-red-100 hover:border-red-200 transition-all shrink-0"
-                            title="تعميد غياب من أول الشهر حتى الأمس (واليوم حضور)"
-                        >
-                            <ChevronsRight size={16} />
-                        </button>
-                        <button
-                            onClick={async () => {
-                                const now = new Date();
-                                const currentMonthRaw = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-                                if (selectedMonthRaw !== currentMonthRaw) {
-                                    alert('تعميد الغياب يعمل فقط على الشهر الحالي.');
-                                    return;
-                                }
-                                if (!confirm('هل أنت متأكد من تعميد الغياب لبقية أيام الشهر (من الغد)؟')) return;
+                                    const [yearStr, monthStr] = selectedMonthRaw.split('-');
+                                    const year = parseInt(yearStr);
+                                    const month = parseInt(monthStr);
+                                    const daysInMonth = new Date(year, month, 0).getDate();
+                                    const today = now.getDate();
+                                    const firstDay = new Date(year, month - 1, 1);
+                                    const startOffset = (firstDay.getDay() + 1) % 7;
 
-                                const [yearStr, monthStr] = selectedMonthRaw.split('-');
-                                const year = parseInt(yearStr);
-                                const month = parseInt(monthStr);
-                                const daysInMonth = new Date(year, month, 0).getDate();
-                                const today = now.getDate();
-                                const firstDay = new Date(year, month - 1, 1);
-                                const startOffset = (firstDay.getDay() + 1) % 7;
-
-                                for (let day = today + 1; day <= daysInMonth; day++) {
-                                    const weekDayIdx = (day - 1 + startOffset) % 7;
-                                    if (weekDayIdx === 5 || weekDayIdx === 6) continue;
-                                    const dateStr = `${selectedMonthRaw}-${String(day).padStart(2, '0')}`;
-                                    try {
-                                        await updateAttendanceAsync({ date: dateStr, status: 'absent', notes: 'غياب يدوي (تعميد غياب بقية الشهر)' });
-                                    } catch {}
-                                }
-                                alert('تم تعميد الغياب لبقية أيام الشهر بنجاح');
-                            }}
-                            className="flex items-center justify-center w-9 h-9 rounded-xl border border-orange-100 text-orange-600 bg-orange-50 hover:bg-orange-100 hover:border-orange-200 transition-all shrink-0"
-                            title="تعميد غياب لبقية الشهر (من الغد)"
-                        >
-                            <ChevronsLeft size={16} />
-                        </button>
+                                    for (let day = today + 1; day <= daysInMonth; day++) {
+                                        const weekDayIdx = (day - 1 + startOffset) % 7;
+                                        if (weekDayIdx === 5 || weekDayIdx === 6) continue;
+                                        const dateStr = `${selectedMonthRaw}-${String(day).padStart(2, '0')}`;
+                                        try {
+                                            await updateAttendanceAsync({ date: dateStr, status: 'absent', notes: 'غياب يدوي (تعميد غياب بقية الشهر)' });
+                                        } catch {}
+                                    }
+                                    alert('تم تعميد الغياب لبقية أيام الشهر بنجاح');
+                                }}
+                                className="flex-1 md:flex-none flex items-center justify-center h-8 md:w-10 md:h-10 rounded-xl border border-orange-100 text-orange-600 bg-orange-50 hover:bg-orange-100 hover:border-orange-200 transition-all shrink-0"
+                                title="تعميد غياب لبقية الشهر (من الغد)"
+                            >
+                                <ChevronsLeft size={15} />
+                            </button>
+                        </div>
                     </div>
                 )}
-                {/* زر السابق */}
-                <button
-                    onClick={() => updateMonth(-1)}
-                    className="flex items-center gap-1 px-3 py-2 rounded-xl text-xs font-bold border border-gray-100 text-gray-500 hover:bg-gray-50 transition-all shrink-0 h-10 md:h-auto"
-                >
-                    <ChevronRight size={16} />
-                    <span className="hidden md:inline">الشهر السابق</span>
-                </button>
-
-                {/* الشهر */}
-                <div className="flex-1 flex justify-center w-full min-w-0 mx-1">
-                    <div className="bg-gray-50 px-3 md:px-6 py-2 rounded-xl border border-gray-100 text-xs md:text-sm font-bold flex items-center justify-center gap-2 text-gray-700 relative w-full md:w-auto max-w-[200px]">
-                        <span className="truncate" dir="ltr">{selectedMonthRaw}</span>
-                        <Calendar size={16} className="text-gray-400 shrink-0" />
-                        <input
-                            type="month"
-                            className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
-                            value={selectedMonthRaw}
-                            onChange={(e) => updateMonth(e.target.value)}
-                        />
-                    </div>
-                </div>
-
-                {/* زر الحالي */}
-                <button
-                    onClick={() => {
-                        const today = new Date();
-                        const monthStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
-                        updateMonth(monthStr);
-                    }}
-                    className="flex items-center gap-1 px-3 py-2 rounded-xl text-xs font-bold border border-gray-100 text-gray-500 hover:bg-gray-50 transition-all shrink-0 h-10 md:h-auto"
-                >
-                    <span className="hidden md:inline">الشهر الحالي</span>
-                    <ChevronLeft size={16} />
-                </button>
-            </div>
-
-            {/* كروت ملخص الحضور (الغياب والمكافآت) */}
-            <div className="grid grid-cols-2 gap-3 md:gap-4">
-                <div className="bg-white p-4 md:p-6 rounded-[24px] md:rounded-[32px] border border-gray-100 shadow-sm flex flex-row-reverse items-center justify-between">
-                    <div className="text-right">
-                        <p className="text-[10px] md:text-xs font-bold text-gray-400 mb-0.5 md:mb-1">الغياب</p>
-                        <p className="text-lg md:text-2xl font-black text-red-600 font-sans">{Number(totalAbsenceDays)} يوم</p>
-                    </div>
-                    <div className="w-10 h-10 md:w-12 md:h-12 bg-red-50 rounded-xl md:rounded-2xl flex items-center justify-center text-red-500">
-                        <Calendar size={18} className="md:w-6 md:h-6" />
-                    </div>
-                </div>
-                <div className="bg-white p-4 md:p-6 rounded-[24px] md:rounded-[32px] border border-gray-100 shadow-sm flex flex-row-reverse items-center justify-between">
-                    <div className="text-right">
-                        <p className="text-[10px] md:text-xs font-bold text-gray-400 mb-0.5 md:mb-1">المكافآت</p>
-                        <p className="text-lg md:text-2xl font-black text-green-600 font-sans">{Number(totalRewardDays)} يوم</p>
-                    </div>
-                    <div className="w-10 h-10 md:w-12 md:h-12 bg-green-50 rounded-xl md:rounded-2xl flex items-center justify-center text-green-500">
-                        <Calendar size={18} className="md:w-6 md:h-6" />
-                    </div>
-                </div>
             </div>
 
             {/* التقويم الشهري التفاعلي للحضور */}
                 <div className="bg-white p-3 md:p-8 rounded-[28px] md:rounded-[40px] border border-gray-100 shadow-sm space-y-4 md:space-y-6">
                 <h4 className="font-black text-gray-900 text-sm md:text-xl text-center">سجل حضور شهر: {selectedMonth}</h4>
-
-                {/* دليل ألوان مصدر الخصم - يميّز خصم أتمتة التقرير اليومي عن خصم أتمتة الاختبارات عن الخصم اليدوي */}
-                <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 text-[9px] md:text-[11px] font-bold text-gray-500">
-                    <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-orange-400 inline-block" /> خصم/غياب يدوي</span>
-                    <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-indigo-500 inline-block" /> خصم أتمتة التقرير اليومي</span>
-                    <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-purple-500 inline-block" /> خصم أتمتة الاختبارات</span>
-                </div>
 
                 <div className="grid grid-cols-7 gap-0.5 md:gap-2">
                     {/* رؤوس أيام الأسبوع */}

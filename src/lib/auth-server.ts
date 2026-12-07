@@ -62,6 +62,42 @@ export const sessionCookieOptions = {
     maxAge: SESSION_MAX_AGE_SECONDS,
 };
 
+export function unauthorizedWithClearedCookie(error = 'يجب تسجيل الدخول', status = 401): NextResponse {
+    const response = NextResponse.json({ error, user: null }, { status });
+    response.cookies.set(SESSION_COOKIE, '', { path: '/', maxAge: 0 });
+    return response;
+}
+
+/**
+ * يتحقق من أن حساب المعلم/المشرف/السكرتارية ما زال نشطاً وبنفس الدور المخزّن في الجلسة.
+ * إذا تغيّر الدور (مثلاً من مدرس لمشرف أو العكس) أو أُوقفت الحالة (inactive) يُبطل الجلسة فوراً.
+ */
+export async function validateStaffSession(session: SessionPayload): Promise<boolean> {
+    if (!session.teacherId) return true;
+    if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY) return true;
+
+    try {
+        const { createServerSupabase } = await import('@/lib/supabase-server');
+        const supabase = createServerSupabase();
+        const { data, error } = await supabase
+            .from('teachers')
+            .select('role, status')
+            .eq('id', session.teacherId)
+            .single();
+
+        if (error) {
+            // إذا حُذف السجل من قاعدة البيانات نُبطل الجلسة؛ أما أخطاء الشبكة المؤقتة فلا تُسقِط الجلسة بصمت
+            return error.code !== 'PGRST116';
+        }
+        if (!data || data.status === 'inactive') return false;
+
+        const currentRole = (data.role || 'teacher') as UserRole;
+        return currentRole === session.role;
+    } catch {
+        return true;
+    }
+}
+
 /**
  * حارس صلاحيات لاستخدامه في بداية كل Route Handler:
  *   const session = await requireSession(request);
@@ -75,6 +111,10 @@ export async function requireSession(
     const session = await getSession(request);
     if (!session) {
         return NextResponse.json({ error: 'يجب تسجيل الدخول' }, { status: 401 });
+    }
+    const isStillValid = await validateStaffSession(session);
+    if (!isStillValid) {
+        return unauthorizedWithClearedCookie('تم تحديث صلاحية أو حالة حسابك، يرجى تسجيل الدخول مرة أخرى');
     }
     if (allowedRoles && !allowedRoles.includes(session.role)) {
         return NextResponse.json({ error: 'لا تملك صلاحية الوصول لهذا المورد' }, { status: 403 });
