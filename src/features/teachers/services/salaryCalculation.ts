@@ -15,7 +15,17 @@ interface SalaryTeacher {
     weeklyWorkingDays?: number;
     partnershipPercentage?: number;
     salary?: number;
+    newExamBonus?: number;
+    nearExamBonus?: number;
+    farExamBonus?: number;
     activationDate?: string; // تاريخ آخر تنشيط فعلي (YYYY-MM-DD) - لحساب غياب تلقائي عن الأيام السابقة له
+}
+
+interface SalaryExam {
+    studentId: string;
+    type?: string | null;
+    grade?: string | null;
+    date?: string | null;
 }
 
 interface SalaryStudent {
@@ -67,6 +77,22 @@ export interface TeacherSalaryInput {
     paymentsHistory: SalaryAmountRecord[];
     selectedMonthRaw: string;
     allTeachers: SalaryTeacher[];
+    exams?: SalaryExam[];
+}
+
+export interface ExamIncentiveItem {
+    count: number;
+    percentage: number;
+    maxBonus: number;
+    earned: number;
+}
+
+export interface ExamProductionBreakdown {
+    totalStudents: number;
+    new: ExamIncentiveItem;
+    near: ExamIncentiveItem;
+    far: ExamIncentiveItem;
+    totalEarned: number;
 }
 
 export interface TeacherSalaryStats {
@@ -90,12 +116,14 @@ export interface TeacherSalaryStats {
     dailyHours: number;
     weeklyWorkingDays: number;
     isPartnership: boolean;
+    isHybrid: boolean;
     partnershipPercentage: number;
     expectedPartnershipSalary: number;
     totalWorkingDays: number;
     attendedDays: number;
     absentDays: number;
     totalAbsentDays: number;
+    examProduction: ExamProductionBreakdown;
 }
 
 /**
@@ -131,7 +159,8 @@ export const computeTeacherSalaryStats = (input: TeacherSalaryInput): TeacherSal
         deductions,
         paymentsHistory,
         selectedMonthRaw,
-        allTeachers
+        allTeachers,
+        exams = [],
     } = input;
 
     const teacherGroupIds = groups.filter(g => g.teacherId === teacher.id).map(g => g.id);
@@ -214,53 +243,53 @@ export const computeTeacherSalaryStats = (input: TeacherSalaryInput): TeacherSal
 
     // 6. الراتب الأساسي
     const isPartnership = teacher.accountingType === 'partnership';
+    const isHybrid = teacher.accountingType === 'hybrid';
+    const usesPercentagePool = isPartnership || isHybrid;
     const dailyHours = Number(teacher.dailyHours) || 4;
     const weeklyWorkingDays = Number(teacher.weeklyWorkingDays) || 5;
     const standardWorkingDays = Math.max(1, Math.round(weeklyWorkingDays * 4.33));
 
+    const percentage = Number(teacher.partnershipPercentage) || 0;
+    const fullPercentageShare = usesPercentagePool ? (directorReceivedTotal * percentage) / 100 : 0;
+
     let basicSalary = 0;
     if (isPartnership) {
-        const percentage = Number(teacher.partnershipPercentage) || 0;
-        basicSalary = (directorReceivedTotal * percentage) / 100;
+        basicSalary = fullPercentageShare;
+    } else if (isHybrid) {
+        // النظام المزدوج: 65% من نصيب المعلم راتب أساسي
+        basicSalary = Math.round((fullPercentageShare * 0.65) * 100) / 100;
     } else {
         basicSalary = Number(teacher.salary) || 0;
     }
 
-    // القيمة اليومية: للمرتب الثابت من راتبه، وللنسبة من المتوقع جمعه للمجموعة
+    const expectedPartnershipSalary = usesPercentagePool ? (expectedExpenses * percentage) / 100 : 0;
+
+    // القيمة اليومية: للمرتب الثابت من راتبه، وللشراكة من المتوقع جمعه، وللمزدوج من 65% من المتوقع جمعه
     const dailyRate = isPartnership
-        ? ((expectedExpenses * (Number(teacher.partnershipPercentage) || 0)) / 100) / standardWorkingDays
-        : (Number(teacher.salary) || 0) / standardWorkingDays;
+        ? expectedPartnershipSalary / standardWorkingDays
+        : isHybrid
+            ? (expectedPartnershipSalary * 0.65) / standardWorkingDays
+            : (Number(teacher.salary) || 0) / standardWorkingDays;
 
     // أجر الساعة الواحدة
     const hourlyRate = dailyHours > 0 ? dailyRate / dailyHours : 0;
 
-    // 7. أيام الغياب من سجل الحضور
+    // 7. أيام الغياب من سجل الحضور الفعلي فقط (مطابق تماماً لتقويم الحضور بدون غياب تلقائي وهمي)
     let absentDays = 0;
     Object.values(attendanceData || {}).forEach((status) => {
         if (status === 'absent') absentDays += 1;
         else if (status === 'double_absent') absentDays += 2;
+        else if (status === 'three_quarters') absentDays += 0.75;
         else if (status === 'half') absentDays += 0.5;
         else if (status === 'quarter') absentDays += 0.25;
     });
-
-    // 7ب. غياب تلقائي عن الأيام السابقة لتاريخ تنشيط المعلم (التحاق جديد أو رجوع من "غير نشط")
-    // إذا وقع هذا التاريخ في نفس الشهر المحدد - بدون الحاجة لتسجيل كل يوم يدوياً
-    if (teacher.activationDate && teacher.activationDate.length >= 10 && teacher.activationDate.slice(0, 7) === selectedMonthRaw) {
-        const [joinYear, joinMonth, joinDay] = teacher.activationDate.slice(0, 10).split('-').map(Number);
-        for (let day = 1; day < joinDay; day++) {
-            if (attendanceData && attendanceData[String(day)]) continue; // يوم مسجَّل فعلياً بالفعل، لا يُحسب مرتين
-            const weekDay = new Date(joinYear, joinMonth - 1, day).getDay(); // 0=أحد ... 4=خميس, 5=جمعة
-            const isWeekend = weekDay === 4 || weekDay === 5; // الخميس والجمعة إجازة رسمية
-            if (!isWeekend) absentDays += 1;
-        }
-    }
 
     const totalWorkingDays = standardWorkingDays;
     const totalAbsentDays = absentDays;
     const attendedDays = Math.max(0, totalWorkingDays - totalAbsentDays);
 
-    // الراتب الأساسي على أساس أيام الحضور فقط (للمرتب الثابت)
-    const attendanceBasedSalary = isPartnership
+    // الراتب الأساسي على أساس أيام الحضور فقط (للمرتب الثابت؛ وفي الشراكة والمزدوج يُخصم الغياب في بند الخصومات)
+    const attendanceBasedSalary = usesPercentagePool
         ? basicSalary
         : Math.round((dailyRate * attendedDays) * 100) / 100;
 
@@ -292,13 +321,80 @@ export const computeTeacherSalaryStats = (input: TeacherSalaryInput): TeacherSal
         .reduce((acc: number, curr) => acc + parseAmount(curr.amount), 0);
 
     const totalPaid = paymentsHistory.reduce((acc, curr) => acc + parseAmount(curr.amount), 0);
-    // الخصومات اليدوية تطبق دائماً
-    // خصومات الغياب تطبق فقط لنظام النسبة (لأن المرتب الثابت محسوب على أيام الحضور)
-    const totalDeductionsToApply = isPartnership ? autoDeductions : 0;
-    const totalEntitlement = Math.round((attendanceBasedSalary + autoRewards + manualRewardsTotal - manualDeductionsTotal - totalDeductionsToApply) * 100) / 100;
-    const remainingToPay = Math.max(0, Math.round((totalEntitlement - totalPaid) * 100) / 100);
 
-    const expectedPartnershipSalary = isPartnership ? (expectedExpenses * (Number(teacher.partnershipPercentage) || 0)) / 100 : 0;
+    // 8. حوافز الإنتاج الشهرية بالاختبارات (للمعلمين ذوي الراتب الثابت فقط)
+    // تُحسب على مدار الشهر كاملاً بنسبة الطلاب الحاصلين على "ممتاز" أو "جيد جداً" من إجمالي طلاب المعلم
+    const activeTeacherStudents = students.filter(s => {
+        const isArchivedAfterSelectedMonth = s.status === 'archived' &&
+            s.archivedDate && s.archivedDate.length >= 7 &&
+            s.archivedDate.substring(0, 7) > selectedMonthRaw;
+        const isMember = s.groupId && teacherGroupIds.includes(s.groupId) && (s.status !== 'archived' || isArchivedAfterSelectedMonth);
+        if (!isMember) return false;
+        return !s.enrollmentDate || s.enrollmentDate.length < 7 || s.enrollmentDate.substring(0, 7) <= selectedMonthRaw;
+    });
+    const teacherStudentIds = new Set(activeTeacherStudents.map(s => s.id));
+    const lastExamByType: Record<'new' | 'near' | 'far', Map<string, { grade: string; date: string }>> = {
+        new: new Map(),
+        near: new Map(),
+        far: new Map(),
+    };
+
+    for (const exam of exams) {
+        if (!teacherStudentIds.has(exam.studentId)) continue;
+        if (getMonthKeyFromDate(exam.date) !== selectedMonthRaw) continue;
+        const t = exam.type?.trim();
+        const key = t === 'جديد' ? 'new' : t === 'ماضي قريب' ? 'near' : t === 'ماضي بعيد' ? 'far' : null;
+        if (!key) continue;
+        const examDate = exam.date || '';
+        const existing = lastExamByType[key].get(exam.studentId);
+        if (!existing || examDate >= existing.date) {
+            lastExamByType[key].set(exam.studentId, { grade: exam.grade || '', date: examDate });
+        }
+    }
+
+    const isHighGrade = (grade?: string | null) => {
+        const g = grade?.trim();
+        return g === 'ممتاز' || g === 'جيد جداً' || g === 'جيد جدا';
+    };
+
+    const buildIncentive = (key: 'new' | 'near' | 'far', rawMaxBonus?: number): ExamIncentiveItem => {
+        const maxBonus = !isPartnership ? Math.max(0, Number(rawMaxBonus) || 0) : 0;
+        const count = activeTeacherStudents.filter(s => isHighGrade(lastExamByType[key].get(s.id)?.grade)).length;
+        const total = activeTeacherStudents.length;
+        const ratio = total > 0 ? count / total : 0;
+        return {
+            count,
+            percentage: Math.round(ratio * 100),
+            maxBonus,
+            earned: Math.round(maxBonus * ratio * 100) / 100,
+        };
+    };
+
+    const hybridBonusPool = isHybrid ? fullPercentageShare * 0.35 : 0;
+    const newIncentive = buildIncentive('new', isHybrid ? hybridBonusPool * 0.50 : teacher.newExamBonus);
+    const nearIncentive = buildIncentive('near', isHybrid ? hybridBonusPool * 0.25 : teacher.nearExamBonus);
+    const farIncentive = buildIncentive('far', isHybrid ? hybridBonusPool * 0.25 : teacher.farExamBonus);
+    const examProduction: ExamProductionBreakdown = {
+        totalStudents: activeTeacherStudents.length,
+        new: newIncentive,
+        near: nearIncentive,
+        far: farIncentive,
+        totalEarned: Math.round((newIncentive.earned + nearIncentive.earned + farIncentive.earned) * 100) / 100,
+    };
+
+    // الخصومات اليدوية تطبق دائماً:
+    // - في الراتب الثابت والمزدوج: الغياب والخصومات اليدوية تُخصم من الراتب الأساسي فقط ولا تمس حوافز الإنتاج.
+    // - في الشراكة: تُخصم تلقائياً مع خصومات الغياب.
+    const totalDeductionsToApply = isPartnership ? autoDeductions : 0;
+    const netBaseSalary = isHybrid
+        ? Math.max(0, Math.round((basicSalary - autoDeductions - manualDeductionsTotal) * 100) / 100)
+        : !isPartnership
+            ? Math.max(0, Math.round((attendanceBasedSalary - manualDeductionsTotal) * 100) / 100)
+            : attendanceBasedSalary;
+    const totalEntitlement = !isPartnership
+        ? Math.round((netBaseSalary + autoRewards + manualRewardsTotal + examProduction.totalEarned) * 100) / 100
+        : Math.round((attendanceBasedSalary + autoRewards + manualRewardsTotal - manualDeductionsTotal - totalDeductionsToApply) * 100) / 100;
+    const remainingToPay = Math.max(0, Math.round((totalEntitlement - totalPaid) * 100) / 100);
 
     return {
         expectedExpenses,
@@ -321,12 +417,14 @@ export const computeTeacherSalaryStats = (input: TeacherSalaryInput): TeacherSal
         dailyHours,
         weeklyWorkingDays,
         isPartnership,
+        isHybrid,
         partnershipPercentage: teacher.partnershipPercentage || 0,
         expectedPartnershipSalary,
         totalWorkingDays,
         attendedDays,
         absentDays,
         totalAbsentDays,
+        examProduction,
     };
 };
 

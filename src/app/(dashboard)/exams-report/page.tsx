@@ -43,6 +43,19 @@ const EXAM_TYPE_MAP: Record<string, string> = {
     'far': 'ماضي بعيد'
 };
 
+// تنسيق عدد الصفحات على أساس أن الصفحة = 15 سطراً (مثال: 33 أو 33.4 حيث 4 = عدد الأسطر)
+const formatPagesDecimal = (rawLines: number) => {
+    const pages = Math.floor(rawLines / 15);
+    const remLines = rawLines % 15;
+    return remLines === 0 ? `${pages}` : `${pages}.${remLines}`;
+};
+
+const formatPagesTooltip = (rawLines: number) => {
+    const pages = Math.floor(rawLines / 15);
+    const remLines = rawLines % 15;
+    return `${pages} صفحة و${remLines} سطر (إجمالي ${rawLines} سطر — الصفحة = 15 سطراً)`;
+};
+
 export default function ExamsReportPage() {
     // --- 1. جلب البيانات الأساسية من الـ Hooks ---
     const { data: students } = useStudents();
@@ -77,7 +90,7 @@ export default function ExamsReportPage() {
     const [selectedGroupId, setSelectedGroupId] = useState('all'); // المجموعة المختارة للفلترة
     const [selectedExamType, setSelectedExamType] = useState('new'); // نوع الاختبار (جديد، قريب، بعيد)
     const [examsLimit] = useState('1'); // الحد الأدنى للاختبارات (لتبويب الأكثر اختباراً)
-    const [performanceFilter, setPerformanceFilter] = useState<'all' | 'new' | 'near' | 'far'>('all'); // فلتر تبويب الأداء
+    const [performanceFilter, setPerformanceFilter] = useState<'all' | 'new' | 'near' | 'far' | 'none'>('all'); // فلتر تبويب الأداء
     const [performanceTypeFilter, setPerformanceTypeFilter] = useState<'all' | 'quran' | 'talqeen' | 'noor' | 'tajweed'>('all'); // فلتر نوع المجموعة
 
     const [selectedRemainingCount, setSelectedRemainingCount] = useState('all'); // فلتر عدد الاختبارات المتبقية (3، 2، 1)
@@ -302,6 +315,16 @@ export default function ExamsReportPage() {
                         near: new Set<string>(),
                         far: new Set<string>(),
                     };
+                    const totalLinesByType: Record<'new' | 'near' | 'far', number> = {
+                        new: 0,
+                        near: 0,
+                        far: 0,
+                    };
+                    const studentLinesByType: Record<'new' | 'near' | 'far', Map<string, number>> = {
+                        new: new Map(),
+                        near: new Map(),
+                        far: new Map(),
+                    };
                     const lastExamByType: Record<'new' | 'near' | 'far', Map<string, { grade: string; surah: string; date: string }>> = {
                         new: new Map(),
                         near: new Map(),
@@ -314,6 +337,12 @@ export default function ExamsReportPage() {
                         const key = type === 'جديد' ? 'new' : type === 'ماضي قريب' ? 'near' : type === 'ماضي بعيد' ? 'far' : null;
                         if (!key) continue;
                         doneStudents[key].add(e.studentId);
+                        const examPages = Math.max(0, Number(e.pagesCount) || 0);
+                        const examLines = Math.max(0, Number(e.linesCount) || 0);
+                        const examTotalLines = examPages * 15 + examLines;
+                        // كل 15 سطراً = صفحة واحدة
+                        totalLinesByType[key] += examTotalLines;
+                        studentLinesByType[key].set(e.studentId, (studentLinesByType[key].get(e.studentId) || 0) + examTotalLines);
                         const existing = lastExamByType[key].get(e.studentId);
                         if (!existing || (e.date && e.date >= existing.date)) {
                             lastExamByType[key].set(e.studentId, { grade: e.grade, surah: e.surah, date: e.date });
@@ -322,12 +351,30 @@ export default function ExamsReportPage() {
 
                     const teacherFirstName = teachers?.find((t) => t.id === g.teacherId)?.fullName?.trim().split(' ')[0] || '';
 
+                    const isHighGrade = (grade?: string | null) => {
+                        const normalized = grade?.trim();
+                        return normalized === 'ممتاز' || normalized === 'جيد جداً' || normalized === 'جيد جدا';
+                    };
+                    const calcHighGradeRate = (key: 'new' | 'near' | 'far') => {
+                        if (groupStudents.length === 0) return 0;
+                        const count = groupStudents.filter((s) => isHighGrade(lastExamByType[key].get(s.id)?.grade)).length;
+                        return Math.round((count / groupStudents.length) * 100);
+                    };
+
                     const buildLists = (key: 'new' | 'near' | 'far') => ({
                         testedStudents: groupStudents
                             .filter((s) => doneStudents[key].has(s.id))
-                            .map((s) => ({ student: s, ...lastExamByType[key].get(s.id)! })),
+                            .map((s) => ({
+                                student: s,
+                                ...lastExamByType[key].get(s.id)!,
+                                totalLines: studentLinesByType[key].get(s.id) || 0,
+                            })),
                         notTestedStudents: groupStudents.filter((s) => !doneStudents[key].has(s.id)),
                     });
+
+                    const notTestedAllStudents = groupStudents.filter(
+                        (s) => !doneStudents.new.has(s.id) && !doneStudents.near.has(s.id) && !doneStudents.far.has(s.id)
+                    );
 
                     return {
                         id: g.id,
@@ -339,6 +386,14 @@ export default function ExamsReportPage() {
                             near: doneStudents.near.size,
                             far: doneStudents.far.size,
                         },
+                        highGradeRate: {
+                            new: calcHighGradeRate('new'),
+                            near: calcHighGradeRate('near'),
+                            far: calcHighGradeRate('far'),
+                        },
+                        totalLines: totalLinesByType,
+                        notTestedAllCount: notTestedAllStudents.length,
+                        notTestedAllRate: groupStudents.length > 0 ? Math.round((notTestedAllStudents.length / groupStudents.length) * 100) : 0,
                         notTested: {
                             new: Math.max(0, groupStudents.length - doneStudents.new.size),
                             near: Math.max(0, groupStudents.length - doneStudents.near.size),
@@ -348,13 +403,17 @@ export default function ExamsReportPage() {
                             new: buildLists('new'),
                             near: buildLists('near'),
                             far: buildLists('far'),
+                            none: {
+                                testedStudents: [],
+                                notTestedStudents: notTestedAllStudents,
+                            },
                         }
                     };
                 });
     }, [groups, students, allExams, user, assignedGroupIds, performanceTypeFilter, teachers]);
 
     // بيانات النافذة المنبثقة لتفاصيل "اختبروا/لم يختبروا" عند الضغط على شريط أداء مجموعة معينة
-    const [performanceDetailTarget, setPerformanceDetailTarget] = useState<{ groupId: string; type: 'new' | 'near' | 'far' } | null>(null);
+    const [performanceDetailTarget, setPerformanceDetailTarget] = useState<{ groupId: string; type: 'new' | 'near' | 'far' | 'none' } | null>(null);
     const performanceDetail = useMemo(() => {
         if (!performanceDetailTarget) return null;
         const group = performanceData.find((d) => d.id === performanceDetailTarget.groupId);
@@ -776,7 +835,7 @@ export default function ExamsReportPage() {
                                             onClick={() => setPerformanceFilter('near')}
                                             className={cn("flex flex-row-reverse items-center gap-1 md:gap-3 px-2 md:px-4 py-1.5 md:py-2 rounded-xl transition-all", performanceFilter === 'near' ? "bg-amber-500 text-white shadow-md" : "bg-gray-50 text-gray-500 hover:bg-gray-100")}
                                         >
-                                            <span className="text-[9px] md:text-sm font-black">ماضي قريب</span>
+                                            <span className="text-[9px] md:text-sm font-black">قريب</span>
                                             <div className={cn("w-1 h-1 md:w-2 md:h-2 rounded-full", performanceFilter === 'near' ? "bg-white" : "bg-amber-500")} />
                                         </button>
                                         <button
@@ -785,6 +844,13 @@ export default function ExamsReportPage() {
                                         >
                                             <span className="text-[9px] md:text-sm font-black">بعيد</span>
                                             <div className={cn("w-1 h-1 md:w-2 md:h-2 rounded-full", performanceFilter === 'far' ? "bg-white" : "bg-purple-500")} />
+                                        </button>
+                                        <button
+                                            onClick={() => setPerformanceFilter('none')}
+                                            className={cn("flex flex-row-reverse items-center gap-1 md:gap-3 px-2 md:px-4 py-1.5 md:py-2 rounded-xl transition-all", performanceFilter === 'none' ? "bg-red-500 text-white shadow-md" : "bg-gray-50 text-gray-500 hover:bg-gray-100")}
+                                        >
+                                            <span className="text-[9px] md:text-sm font-black">لم يختبر</span>
+                                            <div className={cn("w-1 h-1 md:w-2 md:h-2 rounded-full", performanceFilter === 'none' ? "bg-white" : "bg-red-500")} />
                                         </button>
 
                                         <div className="relative">
@@ -813,7 +879,7 @@ export default function ExamsReportPage() {
                                         if (performanceFilter === 'all') {
                                             return (
                                                 <div key={data.id} className="space-y-3 bg-white rounded-2xl p-4 border border-gray-100">
-                                                    <div className="flex flex-row-reverse items-center justify-between">
+                                                    <div className="flex items-center justify-between">
                                                         <span className="text-sm font-bold text-gray-700">
                                                             {data.name}
                                                             {data.teacherFirstName && <span className="text-xs font-bold text-gray-400"> - {data.teacherFirstName}</span>}
@@ -822,14 +888,19 @@ export default function ExamsReportPage() {
                                                     </div>
                                                     <div className="space-y-2 pr-2">
                                                         {(['new', 'near', 'far'] as const).map(type => {
-                                                            const label = { new: 'جديد', near: 'ماضي قريب', far: 'بعيد' }[type];
+                                                            const label = { new: 'جديد', near: 'قريب', far: 'بعيد' }[type];
                                                             const testedVal = data.tested[type];
-                                                                                            const barColor = type === 'new' ? 'from-green-400 to-emerald-500'
+                                                            const highRate = data.highGradeRate[type];
+                                                            const typeLines = data.totalLines[type];
+                                                            const barColor = type === 'new' ? 'from-green-400 to-emerald-500'
                                                                 : type === 'near' ? 'from-amber-400 to-orange-500'
                                                                 : 'from-purple-400 to-violet-500';
                                                             const textColor = type === 'new' ? 'text-emerald-600'
                                                                 : type === 'near' ? 'text-amber-600'
                                                                 : 'text-purple-600';
+                                                            const badgeColor = type === 'new' ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                                                : type === 'near' ? 'bg-amber-50 text-amber-700 border-amber-200'
+                                                                : 'bg-purple-50 text-purple-700 border-purple-200';
                                                             return (
                                                                 <button
                                                                     key={type}
@@ -837,24 +908,105 @@ export default function ExamsReportPage() {
                                                                     onClick={() => setPerformanceDetailTarget({ groupId: data.id, type })}
                                                                     className="flex items-center gap-2 w-full text-right active:scale-[0.98] transition-transform"
                                                                 >
-                                                                    <span className="text-[11px] font-bold text-gray-400 w-16 shrink-0 text-left">{label}</span>
+                                                                    <div className="flex items-center justify-between gap-1.5 w-28 shrink-0">
+                                                                        <span className="text-[11px] font-bold text-gray-400 truncate">{label}</span>
+                                                                        <span
+                                                                            title="نسبة الحاصلين على ممتاز أو جيد جداً من إجمالي المجموعة"
+                                                                            className={cn("text-[10px] font-black px-1.5 py-0.5 rounded-md border font-sans shrink-0", badgeColor)}
+                                                                        >
+                                                                            {highRate}%
+                                                                        </span>
+                                                                    </div>
                                                                     <div className="flex-1 h-4 bg-gray-100 rounded-full overflow-hidden shadow-inner relative">
                                                                         <div style={{ width: `${(testedVal / Math.max(totalSt, 1)) * 100}%` }} className={`absolute right-0 top-0 h-full bg-gradient-to-l ${barColor} rounded-full animate-[chartFill_0.7s_ease-out]`} />
                                                                     </div>
-                                                                    <span className="flex items-center gap-1 text-[11px] font-black text-gray-500 font-sans">
-                                                                        <span className={textColor}>{testedVal}</span>
-                                                                        <span className="text-gray-300">/</span>
-                                                                        <span className="text-gray-400">{totalSt}</span>
-                                                                    </span>
+                                                                    <div className="flex items-center gap-1.5 shrink-0">
+                                                                        <span className="flex items-center gap-1 text-[11px] font-black text-gray-500 font-sans">
+                                                                            <span className={textColor}>{testedVal}</span>
+                                                                            <span className="text-gray-300">/</span>
+                                                                            <span className="text-gray-400">{totalSt}</span>
+                                                                        </span>
+                                                                        <span
+                                                                            dir="ltr"
+                                                                            title={formatPagesTooltip(typeLines)}
+                                                                            className="min-w-[38px] text-center text-[10px] font-black text-indigo-700 bg-indigo-50 border border-indigo-100 px-1.5 py-0.5 rounded-md font-sans"
+                                                                        >
+                                                                            {formatPagesDecimal(typeLines)}
+                                                                        </span>
+                                                                    </div>
                                                                 </button>
                                                             );
                                                         })}
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => setPerformanceDetailTarget({ groupId: data.id, type: 'none' })}
+                                                            className="flex items-center gap-2 w-full text-right active:scale-[0.98] transition-transform"
+                                                        >
+                                                            <div className="flex items-center justify-between gap-1.5 w-28 shrink-0">
+                                                                <span className="text-[11px] font-bold text-red-500 truncate">لم يختبر</span>
+                                                                <span
+                                                                    title="نسبة الطلاب الذين لم يختبروا أي اختبار من إجمالي المجموعة"
+                                                                    className="text-[10px] font-black px-1.5 py-0.5 rounded-md border font-sans bg-red-50 text-red-600 border-red-200 shrink-0"
+                                                                >
+                                                                    {data.notTestedAllRate}%
+                                                                </span>
+                                                            </div>
+                                                            <div className="flex-1 h-4 bg-gray-100 rounded-full overflow-hidden shadow-inner relative">
+                                                                <div style={{ width: `${(data.notTestedAllCount / Math.max(totalSt, 1)) * 100}%` }} className="absolute right-0 top-0 h-full bg-gradient-to-l from-rose-400 to-red-500 rounded-full animate-[chartFill_0.7s_ease-out]" />
+                                                            </div>
+                                                            <div className="flex items-center gap-1.5 shrink-0">
+                                                                <span className="flex items-center gap-1 text-[11px] font-black text-gray-500 font-sans">
+                                                                    <span className="text-red-600">{data.notTestedAllCount}</span>
+                                                                    <span className="text-gray-300">/</span>
+                                                                    <span className="text-gray-400">{totalSt}</span>
+                                                                </span>
+                                                                <span className="min-w-[38px] shrink-0" aria-hidden="true" />
+                                                            </div>
+                                                        </button>
                                                     </div>
                                                 </div>
                                             );
                                         }
 
+                                        if (performanceFilter === 'none') {
+                                            const notTestedVal = data.notTestedAllCount;
+                                            const barWidth = `${(notTestedVal / Math.max(totalSt, 1)) * 100}%`;
+                                            return (
+                                                <button
+                                                    type="button"
+                                                    key={data.id}
+                                                    onClick={() => setPerformanceDetailTarget({ groupId: data.id, type: 'none' })}
+                                                    className="space-y-2 w-full text-right active:scale-[0.98] transition-transform"
+                                                >
+                                                    <div className="flex items-center justify-between px-1 gap-2 flex-wrap">
+                                                        <span className="text-sm font-bold text-gray-700">
+                                                            {data.name}
+                                                            {data.teacherFirstName && <span className="text-xs font-bold text-gray-400"> - {data.teacherFirstName}</span>}
+                                                        </span>
+                                                        <div className="flex items-center gap-2">
+                                                            <span
+                                                                title="نسبة الطلاب الذين لم يختبروا أي اختبار من إجمالي المجموعة"
+                                                                className="text-[10px] font-black px-2 py-0.5 rounded-md border font-sans bg-red-50 text-red-600 border-red-200"
+                                                            >
+                                                                {data.notTestedAllRate}%
+                                                            </span>
+                                                            <span className="text-xs font-black text-gray-400 font-sans">
+                                                                <span className="text-red-600">{notTestedVal}</span>
+                                                                <span className="text-gray-300">/</span>
+                                                                <span className="text-gray-500">{totalSt} لم يختبر</span>
+                                                            </span>
+                                                        </div>
+                                                    </div>
+                                                    <div className="h-6 w-full bg-gray-100 rounded-full overflow-hidden shadow-inner relative">
+                                                        <div style={{ width: barWidth }} className="absolute right-0 top-0 h-full bg-gradient-to-l from-rose-400 to-red-500 rounded-full animate-[chartFill_0.7s_ease-out]" />
+                                                    </div>
+                                                </button>
+                                            );
+                                        }
+
                                         const testedVal = data.tested[performanceFilter as 'new' | 'near' | 'far'];
+                                        const highRate = data.highGradeRate[performanceFilter as 'new' | 'near' | 'far'];
+                                        const typeLines = data.totalLines[performanceFilter as 'new' | 'near' | 'far'];
                                         const barWidth = `${(testedVal / Math.max(totalSt, 1)) * 100}%`;
                                         const barColor = performanceFilter === 'new' ? 'from-green-400 to-emerald-500'
                                             : performanceFilter === 'near' ? 'from-amber-400 to-orange-500'
@@ -862,6 +1014,9 @@ export default function ExamsReportPage() {
                                         const textColor = performanceFilter === 'new' ? 'text-emerald-600'
                                             : performanceFilter === 'near' ? 'text-amber-600'
                                             : 'text-purple-600';
+                                        const badgeColor = performanceFilter === 'new' ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                            : performanceFilter === 'near' ? 'bg-amber-50 text-amber-700 border-amber-200'
+                                            : 'bg-purple-50 text-purple-700 border-purple-200';
 
                                         return (
                                             <button
@@ -870,16 +1025,31 @@ export default function ExamsReportPage() {
                                                 onClick={() => setPerformanceDetailTarget({ groupId: data.id, type: performanceFilter as 'new' | 'near' | 'far' })}
                                                 className="space-y-2 w-full text-right active:scale-[0.98] transition-transform"
                                             >
-                                                <div className="flex flex-row-reverse items-center justify-between px-1">
+                                                <div className="flex items-center justify-between px-1 gap-2 flex-wrap">
                                                     <span className="text-sm font-bold text-gray-700">
                                                         {data.name}
                                                         {data.teacherFirstName && <span className="text-xs font-bold text-gray-400"> - {data.teacherFirstName}</span>}
                                                     </span>
-                                                    <span className="text-xs font-black text-gray-400 font-sans">
-                                                        <span className={textColor}>{testedVal}</span>
-                                                        <span className="text-gray-300">/</span>
-                                                        <span className="text-gray-500">{totalSt} اختبر</span>
-                                                    </span>
+                                                    <div className="flex items-center gap-2">
+                                                        <span
+                                                            title="نسبة الحاصلين على ممتاز أو جيد جداً من إجمالي المجموعة"
+                                                            className={cn("text-[10px] font-black px-2 py-0.5 rounded-md border font-sans", badgeColor)}
+                                                        >
+                                                            {highRate}%
+                                                        </span>
+                                                        <span className="text-xs font-black text-gray-400 font-sans">
+                                                            <span className={textColor}>{testedVal}</span>
+                                                            <span className="text-gray-300">/</span>
+                                                            <span className="text-gray-500">{totalSt} اختبر</span>
+                                                        </span>
+                                                        <span
+                                                            dir="ltr"
+                                                            title={formatPagesTooltip(typeLines)}
+                                                            className="min-w-[38px] text-center text-[10px] font-black text-indigo-700 bg-indigo-50 border border-indigo-100 px-1.5 py-0.5 rounded-md font-sans"
+                                                        >
+                                                            {formatPagesDecimal(typeLines)}
+                                                        </span>
+                                                    </div>
                                                 </div>
                                                 <div className="h-6 w-full bg-gray-100 rounded-full overflow-hidden shadow-inner relative">
                                                     <div style={{ width: barWidth }} className={`absolute right-0 top-0 h-full bg-gradient-to-l ${barColor} rounded-full animate-[chartFill_0.7s_ease-out]`} />
@@ -916,8 +1086,9 @@ export default function ExamsReportPage() {
                                         {performanceDetail.teacherFirstName && <span className="text-xs font-bold text-gray-400"> - {performanceDetail.teacherFirstName}</span>}
                                     </h3>
                                     <p className="text-xs font-bold text-gray-400 mt-0.5">
-                                        {EXAM_TYPE_MAP[performanceDetail.type]}
-                                        {' · '}{performanceDetail.testedStudents.length} اختبروا / {performanceDetail.notTestedStudents.length} لم يختبروا
+                                        {performanceDetail.type === 'none'
+                                            ? `لم يختبروا أي اختبار · ${performanceDetail.notTestedStudents.length} طالب`
+                                            : `${EXAM_TYPE_MAP[performanceDetail.type]} · ${performanceDetail.testedStudents.length} اختبروا / ${performanceDetail.notTestedStudents.length} لم يختبروا`}
                                     </p>
                                 </div>
                                 <button onClick={() => setPerformanceDetailTarget(null)} className="w-9 h-9 rounded-full bg-gray-50 flex items-center justify-center shrink-0"><X size={18} /></button>
@@ -932,15 +1103,28 @@ export default function ExamsReportPage() {
                                                 <button
                                                     key={item.student.id}
                                                     onClick={() => { setSelectedStudentForDetails(item.student); setPerformanceDetailTarget(null); }}
-                                                    className="w-full flex items-center justify-between gap-2 bg-emerald-50/50 border border-emerald-100 rounded-2xl px-4 py-3 text-right hover:bg-emerald-50 transition-colors"
+                                                    className="w-full flex items-center justify-between gap-2 bg-emerald-50/50 border border-emerald-100 rounded-2xl px-3.5 py-3 text-right hover:bg-emerald-50 transition-colors"
                                                 >
-                                                    <div className="text-left">
-                                                        <span className="text-[10px] font-black text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-md">{item.grade || '-'}</span>
+                                                    <div className="min-w-0 flex-1 text-right">
+                                                        <p className="text-sm font-bold text-gray-800 truncate">{item.student.fullName}</p>
+                                                        {item.date && <p className="text-[10px] text-gray-400 mt-0.5 font-sans">{item.date}</p>}
                                                     </div>
-                                                    <div className="flex-1 text-right">
-                                                        <p className="text-sm font-bold text-gray-800">{item.student.fullName}</p>
-                                                        <p className="text-[10px] text-gray-400 mt-0.5">{item.surah || '-'} {item.date ? `· ${item.date}` : ''}</p>
-                                                    </div>
+                                                    <span
+                                                        dir="ltr"
+                                                        title={formatPagesTooltip(item.totalLines)}
+                                                        className="text-[10px] font-black text-indigo-700 bg-indigo-50 border border-indigo-100 px-2 py-0.5 rounded-md font-sans shrink-0"
+                                                    >
+                                                        {formatPagesDecimal(item.totalLines)} ص
+                                                    </span>
+                                                    <span
+                                                        title={item.surah || '-'}
+                                                        className="text-[11px] font-bold text-gray-600 bg-white border border-emerald-100 px-2 py-0.5 rounded-md max-w-[110px] truncate shrink-0"
+                                                    >
+                                                        {item.surah || '-'}
+                                                    </span>
+                                                    <span className="text-[10px] font-black text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-md shrink-0">
+                                                        {item.grade || '-'}
+                                                    </span>
                                                 </button>
                                             ))}
                                         </div>
@@ -955,9 +1139,12 @@ export default function ExamsReportPage() {
                                                 <button
                                                     key={student.id}
                                                     onClick={() => { setSelectedStudentForDetails(student); setPerformanceDetailTarget(null); }}
-                                                    className="w-full flex items-center bg-red-50/50 border border-red-100 rounded-2xl px-4 py-3 text-right hover:bg-red-50 transition-colors"
+                                                    className="w-full flex items-center justify-between gap-2 bg-red-50/50 border border-red-100 rounded-2xl px-4 py-3 text-right hover:bg-red-50 transition-colors"
                                                 >
                                                     <p className="text-sm font-bold text-gray-800">{student.fullName}</p>
+                                                    <span className="text-[10px] font-black text-blue-600 bg-blue-50 border border-blue-100 px-2.5 py-1 rounded-lg shrink-0 font-sans">
+                                                        حضر {presentCountByStudent.get(student.id) || 0} حصة
+                                                    </span>
                                                 </button>
                                             ))}
                                         </div>
@@ -965,7 +1152,11 @@ export default function ExamsReportPage() {
                                 )}
 
                                 {performanceDetail.testedStudents.length === 0 && performanceDetail.notTestedStudents.length === 0 && (
-                                    <p className="text-center py-10 text-gray-400 text-sm">لا يوجد طلاب في هذه المجموعة</p>
+                                    <p className="text-center py-10 text-gray-400 text-sm">
+                                        {performanceDetail.type === 'none'
+                                            ? 'ممتاز! جميع طلاب المجموعة اختبروا في هذه الفترة'
+                                            : 'لا يوجد طلاب في هذه المجموعة'}
+                                    </p>
                                 )}
                             </div>
                         </div>

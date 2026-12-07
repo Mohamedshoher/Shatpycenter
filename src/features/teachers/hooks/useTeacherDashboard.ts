@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { normalize } from '@/lib/utils';
 import { computeTeacherSalaryStats, TeacherSalaryStats } from '@/features/teachers/services/salaryCalculation';
 import { Teacher, Student, Group, FinancialTransaction } from '@/types';
-import type { FeeRecord } from '@/features/students/services/recordsService';
+import type { FeeRecord, ExamRecord } from '@/features/students/services/recordsService';
 import type { TeacherDeduction } from '@/features/teachers/services/deductionService';
 
 interface DashboardExemption {
@@ -21,7 +21,8 @@ export const useTeacherDashboard = (
     deductions: TeacherDeduction[] = [],
     paymentsHistory: FinancialTransaction[] = [],
     selectedMonthRaw: string,
-    allTeachers: Teacher[] = [] // إضافة قائمة المعلمين هنا
+    allTeachers: Teacher[] = [], // إضافة قائمة المعلمين هنا
+    monthExams: ExamRecord[] = []
 ) => {
     return useMemo(() => {
         if (!teacher) return null;
@@ -134,7 +135,8 @@ export const useTeacherDashboard = (
             deductions,
             paymentsHistory,
             selectedMonthRaw,
-            allTeachers
+            allTeachers,
+            exams: monthExams,
         });
 
         const {
@@ -234,5 +236,5 @@ export const useTeacherDashboard = (
             externalCreditedStudents,
             salaryStats
         };
-    }, [teacher, students, groups, allFees, selectedMonthRaw, attendanceData, handovers, exemptions, deductions, paymentsHistory, allTeachers]);
+    }, [teacher, students, groups, allFees, selectedMonthRaw, attendanceData, handovers, exemptions, deductions, paymentsHistory, allTeachers, monthExams]);
 };

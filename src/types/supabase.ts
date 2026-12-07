@@ -378,6 +378,7 @@ export type Database = {
       exams: {
         Row: {
           created_at: string
+          created_by: string | null
           date: string | null
           exam_type: string | null
           goal_id: string | null
@@ -390,6 +391,7 @@ export type Database = {
         }
         Insert: {
           created_at?: string
+          created_by?: string | null
           date?: string | null
           exam_type?: string | null
           goal_id?: string | null
@@ -402,6 +404,7 @@ export type Database = {
         }
         Update: {
           created_at?: string
+          created_by?: string | null
           date?: string | null
           exam_type?: string | null
           goal_id?: string | null
@@ -1011,8 +1014,11 @@ export type Database = {
           activation_date: string | null
           created_at: string
           daily_hours: number | null
+          far_exam_bonus: number | null
           full_name: string
           id: string
+          near_exam_bonus: number | null
+          new_exam_bonus: number | null
           partnership_percentage: number | null
           password: string | null
           phone: string | null
@@ -1027,8 +1033,11 @@ export type Database = {
           activation_date?: string | null
           created_at?: string
           daily_hours?: number | null
+          far_exam_bonus?: number | null
           full_name: string
           id?: string
+          near_exam_bonus?: number | null
+          new_exam_bonus?: number | null
           partnership_percentage?: number | null
           password?: string | null
           phone?: string | null
@@ -1043,8 +1052,11 @@ export type Database = {
           activation_date?: string | null
           created_at?: string
           daily_hours?: number | null
+          far_exam_bonus?: number | null
           full_name?: string
           id?: string
+          near_exam_bonus?: number | null
+          new_exam_bonus?: number | null
           partnership_percentage?: number | null
           password?: string | null
           phone?: string | null

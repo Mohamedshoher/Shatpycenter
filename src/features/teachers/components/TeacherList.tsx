@@ -348,7 +348,9 @@ export default function TeacherList() {
                                                 <span className="text-[10px] font-black px-2 py-0.5 rounded-full w-fit bg-amber-50 text-amber-600 font-sans">
                                                     {teacher.accountingType === 'partnership'
                                                         ? `شراكة ${teacher.partnershipPercentage || 0}%`
-                                                        : `${(teacher.salary || 0).toLocaleString()} ج.م`}
+                                                        : teacher.accountingType === 'hybrid'
+                                                            ? `مزدوج ${teacher.partnershipPercentage || 0}%`
+                                                            : `${(teacher.salary || 0).toLocaleString()} ج.م`}
                                                 </span>
                                             )}
                                         </div>

@@ -193,7 +193,7 @@ export const addExamRecord = async (record: Omit<ExamRecord, 'id'>): Promise<Exa
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || 'تعذر إضافة الاختبار');
-    return { ...record, id: data.id, timestamp: new Date(data.created_at).getTime() };
+    return { ...record, id: data.id, recordedBy: data.created_by ?? record.recordedBy, timestamp: new Date(data.created_at).getTime() };
 };
 
 export const updateExamRecord = async (id: string, data: Partial<ExamRecord>): Promise<void> => {

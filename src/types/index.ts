@@ -45,8 +45,11 @@ export interface Teacher {
   lastReportTimestamp?: number;
   role?: 'teacher' | 'supervisor' | 'schedule_secretary';
   email?: string;
-  accountingType?: 'fixed' | 'partnership';
+  accountingType?: 'fixed' | 'partnership' | 'hybrid';
   salary?: number;
+  newExamBonus?: number;  // حافز الإنتاج الشهري لاختبارات الجديد
+  nearExamBonus?: number; // حافز الإنتاج الشهري لاختبارات الماضي القريب
+  farExamBonus?: number;  // حافز الإنتاج الشهري لاختبارات الماضي البعيد
   partnershipPercentage?: number;
   dailyHours?: number; // عدد ساعات العمل اليومية
   weeklyWorkingDays?: number; // عدد أيام العمل أسبوعياً

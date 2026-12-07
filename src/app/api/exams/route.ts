@@ -24,41 +24,55 @@ export async function GET(request: NextRequest) {
             grade: string | null;
             date: string | null;
             created_at: string;
+            created_by?: string | null;
             goal_id: string | null;
             pages_count: number | null;
             lines_count: number | null;
         };
+
+        const buildQuery = (includeCreatedBy: boolean, from: number, to: number) => {
+            let query = (
+                includeCreatedBy
+                    ? supabase
+                        .from('exams')
+                        .select('id, student_id, surah, exam_type, grade, date, created_at, created_by, goal_id, pages_count, lines_count')
+                    : supabase
+                        .from('exams')
+                        .select('id, student_id, surah, exam_type, grade, date, created_at, goal_id, pages_count, lines_count')
+            ).range(from, to);
+
+            if (monthKey) {
+                if (periodHalf === '1') {
+                    query = query.gte('date', `${monthKey}-01`).lte('date', `${monthKey}-15`);
+                } else if (periodHalf === '2') {
+                    const [y, m] = monthKey.split('-').map(Number);
+                    const lastDay = new Date(y, m, 0).getDate();
+                    query = query.gte('date', `${monthKey}-16`).lte('date', `${monthKey}-${lastDay}`);
+                } else {
+                    const [y, m] = monthKey.split('-').map(Number);
+                    const lastDay = new Date(y, m, 0).getDate();
+                    query = query.gte('date', `${monthKey}-01`).lte('date', `${monthKey}-${lastDay}`);
+                }
+            }
+
+            if (studentIds) {
+                const ids = studentIds.split(',');
+                query = query.in('student_id', ids);
+            }
+
+            return query;
+        };
+
         let data: ExamRow[];
         try {
-            data = await fetchAllRows<ExamRow>((from, to) => {
-                let query = supabase
-                    .from('exams')
-                    .select('id, student_id, surah, exam_type, grade, date, created_at, goal_id, pages_count, lines_count')
-                    .range(from, to);
-
-                if (monthKey) {
-                    if (periodHalf === '1') {
-                        query = query.gte('date', `${monthKey}-01`).lte('date', `${monthKey}-15`);
-                    } else if (periodHalf === '2') {
-                        const [y, m] = monthKey.split('-').map(Number);
-                        const lastDay = new Date(y, m, 0).getDate();
-                        query = query.gte('date', `${monthKey}-16`).lte('date', `${monthKey}-${lastDay}`);
-                    } else {
-                        const [y, m] = monthKey.split('-').map(Number);
-                        const lastDay = new Date(y, m, 0).getDate();
-                        query = query.gte('date', `${monthKey}-01`).lte('date', `${monthKey}-${lastDay}`);
-                    }
-                }
-
-                if (studentIds) {
-                    const ids = studentIds.split(',');
-                    query = query.in('student_id', ids);
-                }
-
-                return query;
-            });
-        } catch (error) {
-            return NextResponse.json({ error: getErrorMessage(error) }, { status: 500 });
+            data = await fetchAllRows<ExamRow>((from, to) => buildQuery(true, from, to));
+        } catch {
+            try {
+                // إذا كان عمود created_by غير مضاف بعد في قاعدة البيانات، نعيد الاستعلام بدونه
+                data = await fetchAllRows<ExamRow>((from, to) => buildQuery(false, from, to));
+            } catch (error) {
+                return NextResponse.json({ error: getErrorMessage(error) }, { status: 500 });
+            }
         }
 
         const exams = (data || []).map((row) => ({
@@ -72,6 +86,7 @@ export async function GET(request: NextRequest) {
             pagesCount: row.pages_count ?? null,
             linesCount: row.lines_count ?? null,
             notes: '',
+            recordedBy: row.created_by ?? undefined,
             timestamp: new Date(row.created_at).getTime()
         }));
 
@@ -88,20 +103,38 @@ export async function POST(request: NextRequest) {
     try {
         const record = await request.json();
         const supabase = createServerSupabase();
-        const { data, error } = await supabase
+        const recordedBy =
+            session.role === 'director' && typeof record.recordedBy === 'string' && record.recordedBy.trim()
+                ? record.recordedBy.trim()
+                : (session.displayName || null);
+
+        const basePayload = {
+            student_id: record.studentId,
+            surah: record.surah,
+            exam_type: record.type,
+            grade: record.grade,
+            date: record.date,
+            goal_id: record.goalId ?? null,
+            pages_count: record.pagesCount ?? null,
+            lines_count: record.linesCount ?? null,
+        };
+
+        let { data, error } = await supabase
             .from('exams')
-            .insert([{
-                student_id: record.studentId,
-                surah: record.surah,
-                exam_type: record.type,
-                grade: record.grade,
-                date: record.date,
-                goal_id: record.goalId ?? null,
-                pages_count: record.pagesCount ?? null,
-                lines_count: record.linesCount ?? null
-            }])
-            .select('id, created_at')
+            .insert([{ ...basePayload, created_by: recordedBy }])
+            .select('id, created_at, created_by')
             .single();
+
+        // تراجع مرن إذا لم يُنفَّذ migration عمود created_by في قاعدة البيانات بعد
+        if (error && error.message?.includes('created_by')) {
+            const fallback = await supabase
+                .from('exams')
+                .insert([basePayload])
+                .select('id, created_at')
+                .single();
+            data = fallback.data ? { ...fallback.data, created_by: recordedBy } : null;
+            error = fallback.error;
+        }
 
         if (error) return NextResponse.json({ error: error.message }, { status: 500 });
         return NextResponse.json(data);
@@ -111,7 +144,7 @@ export async function POST(request: NextRequest) {
 }
 
 export async function PUT(request: NextRequest) {
-    const session = await requireSession(request);
+    const session = await requireSession(request, ['director', 'supervisor']);
     if (session instanceof NextResponse) return session;
 
     try {
@@ -119,12 +152,39 @@ export async function PUT(request: NextRequest) {
         if (!id) return NextResponse.json({ error: 'id required' }, { status: 400 });
 
         const updates: Record<string, unknown> = {};
-        if (data.surah) updates.surah = data.surah;
-        if (data.grade) updates.grade = data.grade;
-        if (data.type) updates.exam_type = data.type;
+        if (typeof data.surah === 'string' && data.surah.trim()) updates.surah = data.surah.trim();
+        if (typeof data.grade === 'string' && data.grade.trim()) updates.grade = data.grade.trim();
+        if (typeof data.type === 'string' && data.type.trim()) updates.exam_type = data.type.trim();
+        if (typeof data.date === 'string' && data.date.trim()) updates.date = data.date.trim();
+        if ('pagesCount' in data) {
+            const parsed = data.pagesCount === null || data.pagesCount === '' ? null : Number(data.pagesCount);
+            updates.pages_count = parsed !== null && Number.isFinite(parsed) ? parsed : null;
+        }
+        if ('linesCount' in data) {
+            const parsed = data.linesCount === null || data.linesCount === '' ? null : Number(data.linesCount);
+            updates.lines_count = parsed !== null && Number.isFinite(parsed) ? parsed : null;
+        }
+        if (session.role === 'director' && 'recordedBy' in data) {
+            updates.created_by = typeof data.recordedBy === 'string' && data.recordedBy.trim() ? data.recordedBy.trim() : null;
+        }
+
+        if (Object.keys(updates).length === 0) {
+            return NextResponse.json({ error: 'لا توجد بيانات للتحديث' }, { status: 400 });
+        }
 
         const supabase = createServerSupabase();
-        const { error } = await supabase.from('exams').update(updates).eq('id', id);
+        let { error } = await supabase.from('exams').update(updates).eq('id', id);
+
+        if (error && error.message?.includes('created_by') && 'created_by' in updates) {
+            const { created_by: _omit, ...withoutCreatedBy } = updates;
+            if (Object.keys(withoutCreatedBy).length > 0) {
+                const fallback = await supabase.from('exams').update(withoutCreatedBy).eq('id', id);
+                error = fallback.error;
+            } else {
+                error = null;
+            }
+        }
+
         if (error) return NextResponse.json({ error: error.message }, { status: 500 });
         return NextResponse.json({ success: true });
     } catch (error) {

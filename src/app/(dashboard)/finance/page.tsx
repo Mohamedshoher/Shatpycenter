@@ -19,7 +19,7 @@ import { cn } from '@/lib/utils';
 import dynamic from 'next/dynamic';
 import { useQuery, useQueryClient, useMutation } from '@tanstack/react-query';
 import { getTransactionsByMonth, addTransaction } from '@/features/finance/services/financeService';
-import { getFeesByMonth } from '@/features/students/services/recordsService';
+import { getFeesByMonth, getAllExams } from '@/features/students/services/recordsService';
 import { useAuthStore } from '@/store/useAuthStore';
 import { FadeIn, SlideIn } from '@/components/ui/transition';
 import type { TransactionData } from '@/features/finance/components/AddTransactionModal';
@@ -141,6 +141,12 @@ export default function FinancePage() {
     const { data: monthDeductions = [] } = useQuery({
         queryKey: ['all-deductions-finance', selectedMonth],
         queryFn: async () => teacherDeductionService.getAllDeductions(),
+        enabled: isClient && !!selectedMonth
+    });
+
+    const { data: monthExams = [] } = useQuery({
+        queryKey: ['all-exams-finance', selectedMonth],
+        queryFn: () => getAllExams(selectedMonth),
         enabled: isClient && !!selectedMonth
     });
 
@@ -269,10 +275,14 @@ export default function FinancePage() {
         const totalDeductions = teachers.reduce((sum, t) => {
             const manual = filteredDeductions.filter(d => d.teacherId === t.id).reduce((a, d) => a + d.amount, 0);
             const att = allAttendanceMap[t.id] || {};
-            const absence = Object.values(att).reduce((acc: number, stat) => { if (stat === 'absent') return acc + 1; if (stat === 'double_absent') return acc + 2; if (stat === 'half') return acc + 0.5; if (stat === 'quarter') return acc + 0.25; return acc; }, 0);
+            const absence = Object.values(att).reduce((acc: number, stat) => { if (stat === 'absent') return acc + 1; if (stat === 'double_absent') return acc + 2; if (stat === 'three_quarters') return acc + 0.75; if (stat === 'half') return acc + 0.5; if (stat === 'quarter') return acc + 0.25; return acc; }, 0);
             const weeklyWorkingDays = Number(t.weeklyWorkingDays) || 5;
             const standardWorkingDays = Math.max(1, Math.round(weeklyWorkingDays * 4.33));
-            const daily = t.accountingType === 'partnership' ? ((Number(t.partnershipPercentage) || 0) / standardWorkingDays) : ((Number(t.salary) || 1000) / standardWorkingDays);
+            const daily = t.accountingType === 'partnership'
+                ? ((Number(t.partnershipPercentage) || 0) / standardWorkingDays)
+                : t.accountingType === 'hybrid'
+                    ? (((Number(t.partnershipPercentage) || 0) * 0.65) / standardWorkingDays)
+                    : ((Number(t.salary) || 1000) / standardWorkingDays);
             return sum + Math.round((manual + absence) * daily);
         }, 0);
 
@@ -373,9 +383,10 @@ export default function FinancePage() {
                 deductions: monthDeductions,
                 paymentsHistory: filteredTransactions.filter(tr => tr.type === 'expense' && tr.category === 'salary' && tr.relatedUserId === t.id),
                 selectedMonthRaw: selectedMonth,
-                allTeachers: teachers
+                allTeachers: teachers,
+                exams: monthExams
             });
-            const deduction = stats.manualDeductionsTotal + (stats.isPartnership ? stats.autoDeductions : 0);
+            const deduction = stats.manualDeductionsTotal + (stats.isPartnership || stats.isHybrid ? stats.autoDeductions : 0);
             return {
                 teacher: t,
                 paidAmount: stats.totalPaid,
@@ -384,9 +395,11 @@ export default function FinancePage() {
                 afterDeduction: stats.totalEntitlement,
                 remaining: stats.remainingToPay,
                 isPartnership: stats.isPartnership,
+                isHybrid: stats.isHybrid,
                 partnershipPercentage: stats.partnershipPercentage,
                 directorReceivedTotal: stats.directorReceivedTotal,
                 basicSalary: stats.basicSalary,
+                examBonusTotal: stats.examProduction.totalEarned,
             };
         });
 
@@ -398,20 +411,23 @@ export default function FinancePage() {
             totalRemaining: allWithStatus.reduce((s, t) => s + t.remaining, 0),
             paidCount: paid.length, unpaidCount: unpaid.length, totalCount: activeTeachers.length,
         };
-    }, [filteredTransactions, teachers, selectedMonth, monthDeductions, allAttendanceMap, students, groups, allFees, exemptions]);
+    }, [filteredTransactions, teachers, selectedMonth, monthDeductions, allAttendanceMap, students, groups, allFees, exemptions, monthExams]);
 
     // نصيب المدير من كل مدرس شراكة هذا الشهر: إجمالي ما استلمه المدير من مجموعته ناقص نصيب المدرس (حسب نسبته)
     const directorProfitByTeacher = useMemo(() => {
         return teacherPaymentStatus.all
-            .filter(t => t.isPartnership && t.directorReceivedTotal > 0)
-            .map(t => ({
-                teacherId: t.teacher.id,
-                teacherName: t.teacher.fullName,
-                percentage: t.partnershipPercentage,
-                directorReceivedTotal: t.directorReceivedTotal,
-                teacherShare: t.basicSalary,
-                directorProfit: Math.round((t.directorReceivedTotal - t.basicSalary) * 100) / 100,
-            }))
+            .filter(t => (t.isPartnership || t.isHybrid) && t.directorReceivedTotal > 0)
+            .map(t => {
+                const teacherShare = t.isHybrid ? Math.round((t.basicSalary + t.examBonusTotal) * 100) / 100 : t.basicSalary;
+                return {
+                    teacherId: t.teacher.id,
+                    teacherName: t.teacher.fullName,
+                    percentage: t.partnershipPercentage,
+                    directorReceivedTotal: t.directorReceivedTotal,
+                    teacherShare,
+                    directorProfit: Math.round((t.directorReceivedTotal - teacherShare) * 100) / 100,
+                };
+            })
             .sort((a, b) => b.directorProfit - a.directorProfit);
     }, [teacherPaymentStatus]);
 
@@ -539,10 +555,14 @@ export default function FinancePage() {
         const deductionList = teachers.map(t => {
             const manual = filteredDeductions.filter((d) => d.teacherId === t.id).reduce((a, d) => a + d.amount, 0);
             const att = allAttendanceMap[t.id] || {};
-            const absence = Object.values(att).reduce((acc: number, stat) => { if (stat === 'absent') return acc + 1; if (stat === 'double_absent') return acc + 2; if (stat === 'half') return acc + 0.5; if (stat === 'quarter') return acc + 0.25; return acc; }, 0);
+            const absence = Object.values(att).reduce((acc: number, stat) => { if (stat === 'absent') return acc + 1; if (stat === 'double_absent') return acc + 2; if (stat === 'three_quarters') return acc + 0.75; if (stat === 'half') return acc + 0.5; if (stat === 'quarter') return acc + 0.25; return acc; }, 0);
             const weeklyWorkingDays = Number(t.weeklyWorkingDays) || 5;
             const standardWorkingDays = Math.max(1, Math.round(weeklyWorkingDays * 4.33));
-            const daily = t.accountingType === 'partnership' ? ((Number(t.partnershipPercentage) || 0) / standardWorkingDays) : ((Number(t.salary) || 1000) / standardWorkingDays);
+            const daily = t.accountingType === 'partnership'
+                ? ((Number(t.partnershipPercentage) || 0) / standardWorkingDays)
+                : t.accountingType === 'hybrid'
+                    ? (((Number(t.partnershipPercentage) || 0) * 0.65) / standardWorkingDays)
+                    : ((Number(t.salary) || 1000) / standardWorkingDays);
             const total = Math.round((manual + absence) * daily);
             return total > 0 ? { teacherId: t.id, teacherName: t.fullName, amount: total, manualDays: manual, absenceDays: absence } : null;
         }).filter((d): d is NonNullable<typeof d> => d !== null).sort((a, b) => b.amount - a.amount);
@@ -616,9 +636,9 @@ export default function FinancePage() {
                                     <button key={t.teacher.id} onClick={() => { setSelectedSalaryTeacher(t.teacher); setIsSalaryTeacherOpen(true); }} className="w-full p-4 bg-green-50/50 rounded-2xl border border-green-100/50 hover:border-green-300 hover:shadow-sm transition-all text-right space-y-3">
                                         <div className="flex items-center justify-between gap-2">
                                             <span className="font-black text-green-700 text-sm truncate">{t.teacher.fullName}</span>
-                                            {t.isPartnership && (
+                                            {(t.isPartnership || t.isHybrid) && (
                                                 <span className="shrink-0 text-[9px] font-bold text-blue-600 bg-blue-50 border border-blue-100 px-2 py-0.5 rounded-full">
-                                                    شراكة {t.partnershipPercentage || 0}%
+                                                    {t.isHybrid ? `مزدوج ${t.partnershipPercentage || 0}%` : `شراكة ${t.partnershipPercentage || 0}%`}
                                                 </span>
                                             )}
                                         </div>
@@ -636,7 +656,7 @@ export default function FinancePage() {
                                                 <p className={`text-xs font-black font-sans mt-0.5 ${t.remaining > 0 ? 'text-amber-500' : 'text-green-700'}`}>{t.remaining.toLocaleString()}</p>
                                             </div>
                                         </div>
-                                        {t.isPartnership && (
+                                        {(t.isPartnership || t.isHybrid) && (
                                             <p className="text-[9px] font-bold text-blue-400">النسبة من إجمالي استلام المدير: {t.directorReceivedTotal.toLocaleString()} ج.م</p>
                                         )}
                                     </button>
@@ -657,9 +677,9 @@ export default function FinancePage() {
                                     <button key={t.teacher.id} onClick={() => { setSelectedSalaryTeacher(t.teacher); setIsSalaryTeacherOpen(true); }} className="w-full p-4 bg-amber-50/50 rounded-2xl border border-amber-100/50 hover:border-amber-300 hover:shadow-sm transition-all text-right space-y-3">
                                         <div className="flex items-center justify-between gap-2">
                                             <span className="font-black text-amber-700 text-sm truncate">{t.teacher.fullName}</span>
-                                            {t.isPartnership && (
+                                            {(t.isPartnership || t.isHybrid) && (
                                                 <span className="shrink-0 text-[9px] font-bold text-blue-600 bg-blue-50 border border-blue-100 px-2 py-0.5 rounded-full">
-                                                    شراكة {t.partnershipPercentage || 0}%
+                                                    {t.isHybrid ? `مزدوج ${t.partnershipPercentage || 0}%` : `شراكة ${t.partnershipPercentage || 0}%`}
                                                 </span>
                                             )}
                                         </div>
@@ -677,7 +697,7 @@ export default function FinancePage() {
                                                 <p className="text-xs font-black text-amber-600 font-sans mt-0.5">{t.remaining.toLocaleString()}</p>
                                             </div>
                                         </div>
-                                        {t.isPartnership && (
+                                        {(t.isPartnership || t.isHybrid) && (
                                             <p className="text-[9px] font-bold text-blue-400">النسبة من إجمالي استلام المدير: {t.directorReceivedTotal.toLocaleString()} ج.م</p>
                                         )}
                                     </button>

@@ -13,6 +13,7 @@ import Wallet from 'lucide-react/dist/esm/icons/wallet'
 import Plus from 'lucide-react/dist/esm/icons/plus'
 import Banknote from 'lucide-react/dist/esm/icons/banknote'
 import { FinancialTransaction } from '@/types';
+import type { ExamProductionBreakdown } from '@/features/teachers/services/salaryCalculation';
 
 interface TeacherPayrollTabProps {
     selectedMonth: string;
@@ -32,6 +33,7 @@ interface TeacherPayrollTabProps {
     handleSendReport: () => void;
     deleteSalaryMutation: { mutate: (id: string) => void; isPending: boolean };
     isPartnership?: boolean;
+    isHybrid?: boolean;
     partnershipPercentage?: number;
     directorReceivedTotal?: number;
     expectedPartnershipSalary?: number;
@@ -43,6 +45,7 @@ interface TeacherPayrollTabProps {
     hourlyRate?: number;
     dailyHours?: number;
     weeklyWorkingDays?: number;
+    examProduction?: ExamProductionBreakdown;
 }
 
 export const TeacherPayrollTab = ({
@@ -63,6 +66,7 @@ export const TeacherPayrollTab = ({
     handleSendReport,
     deleteSalaryMutation,
     isPartnership,
+    isHybrid = false,
     partnershipPercentage,
     directorReceivedTotal = 0,
     expectedPartnershipSalary = 0,
@@ -72,7 +76,8 @@ export const TeacherPayrollTab = ({
     dailyRate = 0,
     hourlyRate = 0,
     dailyHours = 4,
-    weeklyWorkingDays = 5
+    weeklyWorkingDays = 5,
+    examProduction
 }: TeacherPayrollTabProps) => {
 
     const [showPayModal, setShowPayModal] = useState(false);
@@ -88,7 +93,8 @@ export const TeacherPayrollTab = ({
         setPayNote('');
     };
 
-    const totalRewards = autoRewards + manualRewardsTotal;
+    const examIncentivesTotal = !isPartnership ? (examProduction?.totalEarned || 0) : 0;
+    const totalRewards = autoRewards + manualRewardsTotal + examIncentivesTotal;
     const totalDeductions = autoDeductions + manualDeductionsTotal;
 
     return (
@@ -136,12 +142,14 @@ export const TeacherPayrollTab = ({
 
                 {/* بطاقات الإجماليات */}
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4 relative z-10">
-                    {isPartnership && (
+                    {(isPartnership || isHybrid) && (
                         <div className="bg-gradient-to-br from-amber-400 to-amber-600 p-5 rounded-[28px] text-center shadow-xl shadow-amber-500/20 relative overflow-hidden">
                             <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(255,255,255,0.15),transparent)]" />
                             <p className="text-[10px] font-black text-amber-50/80 relative z-10">الراتب المتوقع</p>
                             <p className="text-2xl md:text-3xl font-black text-white tracking-tight relative z-10 mt-1 font-sans">{expectedPartnershipSalary.toLocaleString()}</p>
-                            <p className="text-[8px] font-black text-amber-100/50 relative z-10 mt-1">بنسبة {partnershipPercentage}%</p>
+                            <p className="text-[8px] font-black text-amber-100/80 relative z-10 mt-1">
+                                {isHybrid ? `نظام مزدوج ${partnershipPercentage}% (65% أساسي + 35% حوافز)` : `بنسبة ${partnershipPercentage}%`}
+                            </p>
                         </div>
                     )}
                     <div className="bg-gradient-to-br from-gray-800 to-gray-900 p-5 rounded-[28px] text-center shadow-xl shadow-gray-900/20 relative overflow-hidden">
@@ -162,27 +170,31 @@ export const TeacherPayrollTab = ({
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4 relative z-10">
                     <div className="space-y-3">
                         <div className="flex flex-row-reverse items-center justify-between bg-gradient-to-l from-gray-50 to-white p-4 rounded-2xl border border-gray-100 hover:shadow-sm transition-shadow">
-                            <span className="text-xs md:text-sm font-bold text-gray-500">{isPartnership ? 'استحقاق الشراكة' : 'الراتب الأساسي'}</span>
+                            <span className="text-xs md:text-sm font-bold text-gray-500">
+                                {isPartnership ? 'استحقاق الشراكة' : isHybrid ? 'الراتب الأساسي (65% من النسبة)' : 'الراتب الأساسي'}
+                            </span>
                             <div className="text-left">
                                 <span className="text-sm md:text-lg font-black font-sans text-gray-900">{basicSalary.toLocaleString()} ج.م</span>
-                                {!isPartnership && (
+                                {!isPartnership && !isHybrid && (
                                     <div className="text-[9px] font-bold text-gray-400 mt-0.5">
                                         {dailyRate.toLocaleString()} ج.م × {attendedDays} يوم حضور من {totalWorkingDays} يوم
                                     </div>
                                 )}
                             </div>
                         </div>
-                        {isPartnership && (
+                        {(isPartnership || isHybrid) && (
                             <div className="text-right text-[10px] font-bold text-blue-500 bg-blue-50/50 p-3 rounded-2xl border border-blue-100">
-                                محسوب بنسبة {partnershipPercentage}% من إجمالي المحصل من المدير والمسلّم للمدير ({directorReceivedTotal?.toLocaleString()} ج.م)
+                                {isHybrid
+                                    ? `محسوب بنسبة 65% من نصيب المعلم (${partnershipPercentage}% من إجمالي استلام المدير ${directorReceivedTotal?.toLocaleString()} ج.م)`
+                                    : `محسوب بنسبة ${partnershipPercentage}% من إجمالي المحصل من المدير والمسلّم للمدير (${directorReceivedTotal?.toLocaleString()} ج.م)`}
                             </div>
                         )}
                         {!isPartnership && (
                             <div className="flex flex-row-reverse flex-wrap gap-2 text-[10px] font-bold">
                                 <span className="bg-green-50 text-green-700 px-3 py-1.5 rounded-full border border-green-100">{attendedDays} يوم حضور</span>
                                 {absentDays > 0 && <span className="bg-red-50 text-red-600 px-3 py-1.5 rounded-full border border-red-100">{absentDays} يوم غياب</span>}
-                                <span className="bg-gray-50 text-gray-500 px-3 py-1.5 rounded-full border border-gray-100">{dailyRate.toLocaleString()} ج.م/يوم</span>
-                                <span className="bg-indigo-50 text-indigo-600 px-3 py-1.5 rounded-full border border-indigo-100">{hourlyRate.toLocaleString()} ج.م/ساعة</span>
+                                <span className="bg-gray-50 text-gray-500 px-3 py-1.5 rounded-full border border-gray-100">{(Math.round(dailyRate * 100) / 100).toLocaleString()} ج.م/يوم</span>
+                                <span className="bg-indigo-50 text-indigo-600 px-3 py-1.5 rounded-full border border-indigo-100">{(Math.round(hourlyRate * 100) / 100).toLocaleString()} ج.م/ساعة</span>
                                 <span className="bg-indigo-50 text-indigo-500 px-3 py-1.5 rounded-full border border-indigo-100">{dailyHours} ساعات × {weeklyWorkingDays} أيام/أسبوع</span>
                             </div>
                         )}
@@ -193,7 +205,12 @@ export const TeacherPayrollTab = ({
                             <span className="text-sm md:text-lg font-black font-sans text-green-600">+{totalRewards.toLocaleString()} ج.م</span>
                         </div>
                         <div className="flex flex-row-reverse items-center justify-between bg-gradient-to-l from-red-50 to-white p-4 rounded-2xl border border-red-100 hover:shadow-sm transition-shadow">
-                            <span className="text-xs md:text-sm font-bold text-red-700">الخصومات والاستقطاعات</span>
+                            <div className="text-right">
+                                <span className="text-xs md:text-sm font-bold text-red-700 block">الخصومات والاستقطاعات</span>
+                                {!isPartnership && (
+                                    <span className="text-[9px] font-bold text-red-400">تُخصم من الراتب الأساسي فقط</span>
+                                )}
+                            </div>
                             <span className="text-sm md:text-lg font-black font-sans text-red-600">-{totalDeductions.toLocaleString()} ج.م</span>
                         </div>
                         <div className="flex flex-row-reverse items-center justify-between bg-gradient-to-l from-purple-50 to-white p-4 rounded-2xl border border-purple-100 hover:shadow-sm transition-shadow">
@@ -202,6 +219,44 @@ export const TeacherPayrollTab = ({
                         </div>
                     </div>
                 </div>
+
+                {/* حوافز الإنتاج الشهرية بالاختبارات (للراتب الثابت فقط) */}
+                {!isPartnership && examProduction && (
+                    <div className="bg-emerald-50/40 border border-emerald-100 rounded-3xl p-4 md:p-5 space-y-3 relative z-10">
+                        <div className="flex items-center justify-between flex-wrap gap-2">
+                            <div className="text-right">
+                                <h4 className="text-xs md:text-sm font-black text-emerald-800">
+                                    حوافز الإنتاج بالاختبارات (الشهر كاملاً)
+                                    {isHybrid && <span className="text-[10px] text-indigo-600 mr-1.5">(35% من النسبة: 50% جديد · 25% قريب · 25% بعيد)</span>}
+                                </h4>
+                                <p className="text-[10px] font-bold text-emerald-600/80">
+                                    تُحسب بنسبة الحاصلين على ممتاز أو جيد جداً من إجمالي طلاب المعلم ({examProduction.totalStudents} طالب) ولا تتأثر بالغياب أو الخصم
+                                </p>
+                            </div>
+                            <span className="text-sm font-black text-emerald-700 bg-white border border-emerald-200 px-3 py-1 rounded-xl font-sans">
+                                +{examProduction.totalEarned.toLocaleString()} ج.م
+                            </span>
+                        </div>
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+                            {[
+                                { label: 'حافز الجديد', data: examProduction.new, color: 'text-emerald-700 bg-white border-emerald-100' },
+                                { label: 'حافز الماضي القريب', data: examProduction.near, color: 'text-amber-700 bg-white border-amber-100' },
+                                { label: 'حافز الماضي البعيد', data: examProduction.far, color: 'text-purple-700 bg-white border-purple-100' },
+                            ].map((item) => (
+                                <div key={item.label} className={`rounded-2xl border p-3 flex flex-col gap-1 ${item.color}`}>
+                                    <div className="flex items-center justify-between">
+                                        <span className="text-xs font-black">{item.label}</span>
+                                        <span className="text-sm font-black font-sans">+{item.data.earned.toLocaleString()} ج.م</span>
+                                    </div>
+                                    <div className="flex items-center justify-between text-[10px] font-bold text-gray-500">
+                                        <span>إنتاج: {item.data.percentage}% ({item.data.count}/{examProduction.totalStudents})</span>
+                                        <span>الحد الأقصى: {item.data.maxBonus.toLocaleString()} ج.م</span>
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+                )}
 
                 {/* سجل الدفعات وأزرار الإجراءات */}
                 <div className="space-y-4 pt-2 relative z-10">

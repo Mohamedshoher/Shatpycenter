@@ -27,8 +27,8 @@ interface TeacherAttendanceTabProps {
     activeDayMenu: number | null;
     handleAddDiscipline: () => void;
     tempStatus: string;
-    tempAmount: 'day' | 'half' | 'quarter' | 'double';
-    setTempAmount: (amt: 'day' | 'half' | 'quarter' | 'double') => void;
+    tempAmount: 'day' | 'half' | 'quarter' | 'three_quarters' | 'double';
+    setTempAmount: (amt: 'day' | 'half' | 'quarter' | 'three_quarters' | 'double') => void;
     tempReason: string;
     setTempReason: (val: string) => void;
     dayDetails: Record<number, { reason: string, type: string }>;
@@ -61,6 +61,7 @@ export const TeacherAttendanceTab = ({
     const totalAbsenceDays = Object.values(attendanceData || {}).reduce((acc: number, status: TeacherAttendanceStatus) => {
         if (status === 'absent') return acc + 1;
         if (status === 'double_absent') return acc + 2;
+        if (status === 'three_quarters') return acc + 0.75;
         if (status === 'half') return acc + 0.5;
         if (status === 'quarter') return acc + 0.25;
         return acc;
@@ -268,7 +269,7 @@ export const TeacherAttendanceTab = ({
 
                             const dayNotes = notesData[day];
                             const deductionSource = getDeductionSource(dayNotes);
-                            const isDeductionStatus = status === 'quarter' || status === 'half' || status === 'double_absent' || status === 'absent';
+                            const isDeductionStatus = status === 'quarter' || status === 'half' || status === 'three_quarters' || status === 'double_absent' || status === 'absent';
                             const isRewardStatus = status === 'quarter_reward' || status === 'half_reward' || status === 'full_reward';
                             const sourceLabel = deductionSource === 'report' ? 'خصم أتمتة: عدم تسليم التقرير اليومي'
                                 : deductionSource === 'exam' ? 'خصم أتمتة: عدم تسجيل الاختبارات'
@@ -290,7 +291,7 @@ export const TeacherAttendanceTab = ({
                                             isToday ? "border-blue-500 ring-2 ring-blue-500/10 shadow-lg shadow-blue-500/10" : "border-gray-100 md:border-gray-50",
                                             isWeekend || isTeacher ? "bg-red-50/10 border-red-50 text-red-400 cursor-default" :
                                                 status === 'present' ? "bg-green-50 border-green-100 text-green-600" :
-                                                    (status === 'quarter' || status === 'half') ? "bg-orange-50 border-orange-100 text-orange-600" :
+                                                    (status === 'quarter' || status === 'half' || status === 'three_quarters') ? "bg-orange-50 border-orange-100 text-orange-600" :
                                                         status === 'double_absent' ? "bg-red-100 border-red-200 text-red-700" :
                                                             isRewardStatus ? "bg-green-50 border-green-200 text-green-600" :
                                                             status === 'absent' ? "bg-red-50 border-red-100 text-red-600" :
@@ -347,17 +348,17 @@ export const TeacherAttendanceTab = ({
 
                                         {(tempStatus === 'discipline' || tempStatus === 'reward') && (
                                             <div className="space-y-3 pt-2">
-                                                <div className="flex flex-row-reverse items-center gap-2">
-                                                    {(tempStatus === 'discipline' ? ['day', 'double', 'half', 'quarter'] : ['day', 'half', 'quarter']).map(amt => (
+                                                <div className="flex flex-row-reverse items-center gap-1.5">
+                                                    {(tempStatus === 'discipline' ? ['day', 'double', 'three_quarters', 'half', 'quarter'] : ['day', 'half', 'quarter']).map(amt => (
                                                         <button
                                                             key={amt}
-                                                            onClick={() => setTempAmount(amt as 'day' | 'half' | 'quarter' | 'double')}
+                                                            onClick={() => setTempAmount(amt as 'day' | 'half' | 'quarter' | 'three_quarters' | 'double')}
                                                             className={cn(
                                                                 "flex-1 h-8 rounded-lg text-[9px] font-bold border transition-all",
                                                                 tempAmount === amt ? "bg-gray-900 text-white border-transparent" : "bg-white text-gray-400 border-gray-100"
                                                             )}
                                                         >
-                                                            {amt === 'day' ? 'يوم' : amt === 'double' ? 'يومين' : amt === 'half' ? 'نصف' : 'ربع'}
+                                                            {amt === 'day' ? 'يوم' : amt === 'double' ? 'يومين' : amt === 'three_quarters' ? 'إلا ربع' : amt === 'half' ? 'نصف' : 'ربع'}
                                                         </button>
                                                     ))}
                                                 </div>
@@ -417,6 +418,7 @@ export const TeacherAttendanceTab = ({
 
                                 const amount = status === 'absent' ? dailyRate :
                                     status === 'double_absent' ? (dailyRate * 2) :
+                                        status === 'three_quarters' ? (dailyRate * 0.75) :
                                         status === 'half' ? (dailyRate * 0.5) :
                                         status === 'quarter' ? (dailyRate * 0.25) :
                                             status === 'half_reward' ? (dailyRate * 0.5) :
@@ -431,6 +433,7 @@ export const TeacherAttendanceTab = ({
                                 else if (status === 'quarter_reward') actionText = 'مكافأة (ربع يوم)';
                                 else if (status === 'absent') actionText = 'غياب اليوم كاملاً';
                                 else if (status === 'double_absent') actionText = 'خصم يومين (غياب يومين)';
+                                else if (status === 'three_quarters') actionText = 'غياب يوم إلا ربع';
                                 else if (status === 'half') actionText = 'غياب نصف يوم';
                                 else if (status === 'quarter') actionText = 'غياب ربع يوم';
                                 

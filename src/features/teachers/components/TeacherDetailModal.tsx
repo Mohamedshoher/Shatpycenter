@@ -35,7 +35,7 @@ import { useTeachers } from '@/features/teachers/hooks/useTeachers';
 import { useTeacherDeductions } from '@/features/teachers/hooks/useTeacherDeductions';
 import { useTeacherAttendance } from '@/features/teachers/hooks/useTeacherAttendance';
 import { getTeacherAttendance, TeacherAttendanceStatus } from '@/features/teachers/services/attendanceService';
-import { getFeesByMonth, deleteFeeRecord } from '@/features/students/services/recordsService';
+import { getFeesByMonth, deleteFeeRecord, getAllExams } from '@/features/students/services/recordsService';
 import { getTeacherHandovers, getTeacherSalaryPayments, deleteTransaction, addTransaction } from '@/features/finance/services/financeService';
 import { updateGroup } from '@/features/groups/services/groupService';
 import { createNotification } from '@/features/notifications/services/notificationService';
@@ -200,6 +200,18 @@ export default function TeacherDetailModal({
         placeholderData: keepPreviousData
     });
 
+    // 6ب. جلب اختبارات الشهر كاملاً لطلاب المعلم (لحساب حوافز الإنتاج للراتب الثابت)
+    const teacherGroupIdSet = new Set((groups || []).filter(g => g.teacherId === teacher?.id).map(g => g.id));
+    const teacherStudentIds = (students || [])
+        .filter(s => s.groupId && teacherGroupIdSet.has(s.groupId))
+        .map(s => s.id);
+    const { data: monthExams = [] } = useQuery({
+        queryKey: ['teacher-month-exams', teacher?.id, selectedMonthRaw, teacherStudentIds.length],
+        queryFn: () => getAllExams(selectedMonthRaw, undefined, teacherStudentIds),
+        enabled: isOpen && !!teacher?.id && !!selectedMonthRaw && teacher.accountingType !== 'partnership' && teacherStudentIds.length > 0,
+        placeholderData: keepPreviousData
+    });
+
     // 7. ميوتيشن حذف سجل صرف الراتب
     const deleteSalaryMutation = useMutation({
         mutationFn: (paymentId: string) => deleteTransaction(paymentId),
@@ -226,7 +238,8 @@ export default function TeacherDetailModal({
         deductions,
         paymentsHistory,
         selectedMonthRaw,
-        teachers
+        teachers,
+        monthExams
     );
 
     // استخراج النتائج من الخطاف (Dashboard Hook)
@@ -258,6 +271,7 @@ export default function TeacherDetailModal({
             remainingToPay: 0,
             dailyRate: 0,
             isPartnership: false,
+            isHybrid: false,
             partnershipPercentage: 0,
             totalCollectedForGroup: 0,
             directorReceivedTotal: 0,
@@ -268,7 +282,14 @@ export default function TeacherDetailModal({
             totalAbsentDays: 0,
             hourlyRate: 0,
             dailyHours: 4,
-            weeklyWorkingDays: 5
+            weeklyWorkingDays: 5,
+            examProduction: {
+                totalStudents: 0,
+                new: { count: 0, percentage: 0, maxBonus: 0, earned: 0 },
+                near: { count: 0, percentage: 0, maxBonus: 0, earned: 0 },
+                far: { count: 0, percentage: 0, maxBonus: 0, earned: 0 },
+                totalEarned: 0,
+            }
         }
     } = dashboard || {};
 
@@ -284,6 +305,7 @@ export default function TeacherDetailModal({
         remainingToPay,
         dailyRate,
         isPartnership,
+        isHybrid,
         partnershipPercentage,
         directorReceivedTotal,
         totalCollectedForGroup,
@@ -293,7 +315,8 @@ export default function TeacherDetailModal({
         totalAbsentDays,
         hourlyRate,
         dailyHours,
-        weeklyWorkingDays
+        weeklyWorkingDays,
+        examProduction
     } = salaryStats;
 
     // ==========================================
@@ -314,7 +337,7 @@ export default function TeacherDetailModal({
     // حالات تقويم الحضور
     const [activeDayMenu, setActiveDayMenu] = useState<number | null>(null);
     const [tempStatus, setTempStatus] = useState<'present' | 'absent' | 'discipline' | 'reward'>('present');
-    const [tempAmount, setTempAmount] = useState<'day' | 'half' | 'quarter' | 'double'>('day');
+    const [tempAmount, setTempAmount] = useState<'day' | 'half' | 'quarter' | 'three_quarters' | 'double'>('day');
     const [tempReason, setTempReason] = useState('');
     const [dayDetails, setDayDetails] = useState<Record<number, { reason: string, type: string }>>({});
 
@@ -414,13 +437,16 @@ export default function TeacherDetailModal({
     // 6. إرسال تقرير الراتب عبر الواتساب
     const handleSendReport = () => {
         if (!teacher) return;
+        const incentiveLines = !isPartnership && examProduction.totalEarned > 0
+            ? `\nحوافز إنتاج الاختبارات: ${examProduction.totalEarned} ج.م (جديد: ${examProduction.new.earned} | قريب: ${examProduction.near.earned} | بعيد: ${examProduction.far.earned})`
+            : '';
         const report = `
 تقرير مستحقات المعلم: ${teacher.fullName}
 الشهر: ${selectedMonth}
 ---------------------------
-الراتب الأساسي: ${basicSalary} ج.م
-المكافآت والحوافز: ${autoRewards + manualRewardsTotal} ج.م
-الخصومات والاستقطاعات: ${autoDeductions + manualDeductionsTotal} ج.م
+الراتب الأساسي: ${basicSalary} ج.م${incentiveLines}
+المكافآت والحوافز: ${autoRewards + manualRewardsTotal + examProduction.totalEarned} ج.م
+الخصومات والاستقطاعات (من الأساسي فقط): ${autoDeductions + manualDeductionsTotal} ج.م
 صافي المستحق: ${totalEntitlement} ج.م
 ---------------------------
 تم صرفه: ${totalPaid} ج.م
@@ -556,7 +582,7 @@ export default function TeacherDetailModal({
             let finalStatus: TeacherAttendanceStatus = 'present';
             if (tempStatus === 'present') finalStatus = 'present';
             else if (tempStatus === 'absent') finalStatus = 'absent';
-            else if (tempStatus === 'discipline') finalStatus = tempAmount === 'day' ? 'absent' : tempAmount === 'half' ? 'half' : tempAmount === 'double' ? 'double_absent' : 'quarter';
+            else if (tempStatus === 'discipline') finalStatus = tempAmount === 'day' ? 'absent' : tempAmount === 'three_quarters' ? 'three_quarters' : tempAmount === 'half' ? 'half' : tempAmount === 'double' ? 'double_absent' : 'quarter';
             else if (tempStatus === 'reward') finalStatus = tempAmount === 'day' ? 'full_reward' : tempAmount === 'half' ? 'half_reward' : 'quarter_reward';
 
             const date = `${selectedMonthRaw}-${String(activeDayMenu).padStart(2, '0')}`;
@@ -570,7 +596,7 @@ export default function TeacherDetailModal({
             await updateAttendanceAsync({ date, status: finalStatus, notes: manualNotes });
 
             if (tempStatus === 'discipline' || tempStatus === 'reward') {
-                const numericAmount = tempAmount === 'day' ? 1 : tempAmount === 'double' ? 2 : tempAmount === 'half' ? 0.5 : 0.25;
+                const numericAmount = tempAmount === 'day' ? 1 : tempAmount === 'double' ? 2 : tempAmount === 'three_quarters' ? 0.75 : tempAmount === 'half' ? 0.5 : 0.25;
                 const specificDate = `${selectedMonthRaw}-${String(activeDayMenu).padStart(2, '0')}`;
                 const note = tempReason ? `${tempReason} (بتاريخ ${specificDate})` : `إجراء إداري لليوم الموافق ${specificDate}`;
                 const isReward = tempStatus === 'reward';
@@ -831,9 +857,11 @@ export default function TeacherDetailModal({
                             handleSendReport={handleSendReport}
                             deleteSalaryMutation={deleteSalaryMutation}
                             isPartnership={isPartnership}
+                            isHybrid={isHybrid}
                             partnershipPercentage={partnershipPercentage}
                             directorReceivedTotal={directorReceivedTotal}
                             expectedPartnershipSalary={salaryStats.expectedPartnershipSalary}
+                            examProduction={examProduction}
                         />
                     </Suspense>
                 );

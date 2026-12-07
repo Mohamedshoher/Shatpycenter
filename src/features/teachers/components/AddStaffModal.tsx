@@ -53,14 +53,16 @@ export default function AddStaffModal({ isOpen, onClose, initialTeacher }: AddSt
         phone: initialTeacher?.phone || '',
         email: initialTeacher?.email || '',
         role: initialTeacher?.role || 'teacher' as 'teacher' | 'supervisor' | 'schedule_secretary',
-        accountingType: initialTeacher?.accountingType || 'fixed' as 'fixed' | 'partnership',
+        accountingType: initialTeacher?.accountingType || 'fixed' as 'fixed' | 'partnership' | 'hybrid',
         salary: initialTeacher?.salary || 0,
+        newExamBonus: initialTeacher?.newExamBonus || 0,
+        nearExamBonus: initialTeacher?.nearExamBonus || 0,
+        farExamBonus: initialTeacher?.farExamBonus || 0,
         partnershipPercentage: initialTeacher?.partnershipPercentage || 30,
         dailyHours: Number(initialTeacher?.dailyHours) || 4,
         weeklyWorkingDays: Number(initialTeacher?.weeklyWorkingDays) || 5,
-        // ملاحظة أمنية: الـ API لم يعد يُرجع كلمة المرور الحالية إطلاقاً،
-        // لذا يبقى الحقل فارغاً دائماً عند فتح نافذة التعديل (وليس معبّأً مسبقاً).
-        password: '',
+        // تُعاد كلمة المرور للمدير فقط لتمكينه من مراجعتها وتعديلها في لوحة الإدارة.
+        password: initialTeacher?.password || '',
         status: initialTeacher?.status || 'active' as 'active' | 'inactive',
         responsibleSections: initialTeacher?.responsibleSections || ['قرآن'] as string[],
     });
@@ -81,10 +83,13 @@ export default function AddStaffModal({ isOpen, onClose, initialTeacher }: AddSt
                 role: initialTeacher.role || 'teacher' as 'teacher' | 'supervisor' | 'schedule_secretary',
                 accountingType: initialTeacher.accountingType || 'fixed',
                 salary: initialTeacher.salary || 0,
+                newExamBonus: initialTeacher.newExamBonus || 0,
+                nearExamBonus: initialTeacher.nearExamBonus || 0,
+                farExamBonus: initialTeacher.farExamBonus || 0,
                 partnershipPercentage: initialTeacher.partnershipPercentage || 30,
                 dailyHours: Number(initialTeacher?.dailyHours) || 4,
                 weeklyWorkingDays: Number(initialTeacher?.weeklyWorkingDays) || 5,
-                password: '',
+                password: initialTeacher.password || '',
                 status: initialTeacher.status || 'active',
                 responsibleSections: initialTeacher.responsibleSections || ['قرآن'],
             });
@@ -144,6 +149,9 @@ export default function AddStaffModal({ isOpen, onClose, initialTeacher }: AddSt
                     role: 'teacher' as 'teacher' | 'supervisor' | 'schedule_secretary',
                     accountingType: 'fixed',
                     salary: 0,
+                    newExamBonus: 0,
+                    nearExamBonus: 0,
+                    farExamBonus: 0,
                     partnershipPercentage: 30,
                     dailyHours: 4,
                     weeklyWorkingDays: 5,
@@ -274,32 +282,44 @@ export default function AddStaffModal({ isOpen, onClose, initialTeacher }: AddSt
                 {/* 4. نوع المحاسبة المالية */}
                 <div className="bg-teal-50/30 p-4 rounded-[28px] border border-teal-50 space-y-4">
                     <h4 className="text-xs font-black text-teal-700 text-center uppercase tracking-wider">نوع المحاسبة:</h4>
-                    <div className="grid grid-cols-2 gap-3">
+                    <div className="grid grid-cols-3 gap-2">
                         <button
                             type="button"
                             onClick={() => setFormData({ ...formData, accountingType: 'fixed' })}
                             className={cn(
-                                "h-14 rounded-2xl flex items-center justify-center gap-2 text-sm font-bold transition-all border",
+                                "h-14 rounded-2xl flex items-center justify-center gap-1.5 text-xs sm:text-sm font-bold transition-all border",
                                 formData.accountingType === 'fixed'
                                     ? "bg-teal-600 text-white border-transparent shadow-lg shadow-teal-600/20"
                                     : "bg-white text-gray-500 border-gray-100"
                             )}
                         >
-                            <Coins size={18} />
+                            <Coins size={16} />
                             راتب ثابت 💰
                         </button>
                         <button
                             type="button"
                             onClick={() => setFormData({ ...formData, accountingType: 'partnership' })}
                             className={cn(
-                                "h-14 rounded-2xl flex items-center justify-center gap-2 text-sm font-bold transition-all border",
+                                "h-14 rounded-2xl flex items-center justify-center gap-1.5 text-xs sm:text-sm font-bold transition-all border",
                                 formData.accountingType === 'partnership'
                                     ? "bg-green-600 text-white border-transparent shadow-lg shadow-green-600/20"
                                     : "bg-white text-gray-500 border-gray-100"
                             )}
                         >
-                            <Handshake size={18} />
+                            <Handshake size={16} />
                             شراكة 🤝
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setFormData({ ...formData, accountingType: 'hybrid' })}
+                            className={cn(
+                                "h-14 rounded-2xl flex items-center justify-center gap-1.5 text-xs sm:text-sm font-bold transition-all border",
+                                formData.accountingType === 'hybrid'
+                                    ? "bg-indigo-600 text-white border-transparent shadow-lg shadow-indigo-600/20"
+                                    : "bg-white text-gray-500 border-gray-100"
+                            )}
+                        >
+                            النظام المزدوج ⚡
                         </button>
                     </div>
                 </div>
@@ -366,30 +386,37 @@ export default function AddStaffModal({ isOpen, onClose, initialTeacher }: AddSt
                             </div>
                         ) : (
                             <div className="space-y-1.5 text-right">
-                                <label className="text-[10px] font-black text-gray-400 uppercase mr-1">نسبة الشراكة (%)</label>
+                                <label className="text-[10px] font-black text-gray-400 uppercase mr-1">
+                                    {formData.accountingType === 'hybrid' ? 'نسبة النظام المزدوج (%)' : 'نسبة الشراكة (%)'}
+                                </label>
                                 <div className="relative group">
                                     <input
                                         type="number"
                                         placeholder="مثال: 30"
                                         value={formData.partnershipPercentage || ''}
                                         onChange={(e) => setFormData({ ...formData, partnershipPercentage: Number(e.target.value) })}
-                                        className="w-full h-12 bg-gray-50/30 border border-gray-100 rounded-[18px] px-10 text-right text-sm font-black text-green-600 focus:outline-none focus:ring-2 focus:ring-green-500/10 focus:bg-white transition-all"
+                                        className={cn(
+                                            "w-full h-12 bg-gray-50/30 border border-gray-100 rounded-[18px] px-10 text-right text-sm font-black focus:outline-none focus:bg-white transition-all",
+                                            formData.accountingType === 'hybrid' ? "text-indigo-600 focus:ring-2 focus:ring-indigo-500/10" : "text-green-600 focus:ring-2 focus:ring-green-500/10"
+                                        )}
                                         required
                                     />
                                     <div className="absolute right-3.5 top-1/2 -translate-y-1/2 text-gray-300 font-bold">%</div>
                                 </div>
-                                <p className="text-[9px] text-gray-400 text-right mr-1 leading-relaxed">أدخل النسبة المئوية من المحصل (من 1 إلى 100)</p>
+                                <p className="text-[9px] text-gray-400 text-right mr-1 leading-relaxed">
+                                    {formData.accountingType === 'hybrid'
+                                        ? '65% من النصيب راتب أساسي، و35% حوافز (50% جديد · 25% قريب · 25% بعيد)'
+                                        : 'أدخل النسبة المئوية من المحصل (من 1 إلى 100)'}
+                                </p>
                             </div>
                         )}
 
                     {/* حقل إدخال كلمة المرور */}
                     <div className={cn("space-y-1.5 text-right", formData.role === 'schedule_secretary' && "md:col-span-2")}>
-                        <label className="text-[10px] font-black text-gray-400 uppercase mr-1">
-                            {initialTeacher ? 'كلمة مرور جديدة (اختياري)' : 'كلمة المرور'}
-                        </label>
+                        <label className="text-[10px] font-black text-gray-400 uppercase mr-1">كلمة المرور</label>
                         <div className="relative group">
                             <input
-                                placeholder={initialTeacher ? 'اتركه فارغاً للإبقاء على كلمة المرور الحالية' : 'كلمة المرور'}
+                                placeholder="كلمة المرور"
                                 type="text"
                                 value={formData.password}
                                 onChange={(e) => setFormData({ ...formData, password: e.target.value })}
@@ -403,6 +430,37 @@ export default function AddStaffModal({ isOpen, onClose, initialTeacher }: AddSt
                         )}
                     </div>
                 </div>
+
+                {/* 6. حوافز الإنتاج الشهري (تظهر فقط عند اختيار الراتب الثابت) */}
+                {formData.accountingType === 'fixed' && (
+                    <div className="bg-emerald-50/40 p-4 rounded-[28px] border border-emerald-100 space-y-3">
+                        <div className="text-center">
+                            <h4 className="text-xs font-black text-emerald-700 uppercase tracking-wider">حوافز الإنتاج بالاختبارات (شهرياً):</h4>
+                            <p className="text-[10px] text-emerald-600/80 font-bold mt-0.5">
+                                يُصرف كل حافز بنسبة الطلاب الحاصلين على ممتاز أو جيد جداً طوال الشهر، والغياب والخصم من الأساسي فقط
+                            </p>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                            {[
+                                { key: 'newExamBonus' as const, label: 'حافز الجديد' },
+                                { key: 'nearExamBonus' as const, label: 'حافز الماضي القريب' },
+                                { key: 'farExamBonus' as const, label: 'حافز الماضي البعيد' },
+                            ].map((item) => (
+                                <div key={item.key} className="space-y-1 text-right">
+                                    <label className="text-[10px] font-black text-gray-500 mr-1">{item.label} (ج.م)</label>
+                                    <input
+                                        type="number"
+                                        min={0}
+                                        placeholder="0"
+                                        value={formData[item.key] || ''}
+                                        onChange={(e) => setFormData({ ...formData, [item.key]: Math.max(0, Number(e.target.value) || 0) })}
+                                        className="w-full h-11 bg-white border border-emerald-100 rounded-[16px] px-3 text-right text-sm font-black text-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 transition-all"
+                                    />
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+                )}
 
                 {/* 6. قائمة منسدلة لحالة الموظف (Status Dropdown) */}
                 <div className="space-y-1.5 text-right">
