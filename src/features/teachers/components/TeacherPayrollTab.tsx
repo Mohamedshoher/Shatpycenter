@@ -34,6 +34,9 @@ interface TeacherPayrollTabProps {
     isHybrid?: boolean;
     partnershipPercentage?: number;
     directorReceivedTotal?: number;
+    totalCollected?: number;
+    totalCollectedByManager?: number;
+    totalCollectedForGroup?: number;
     expectedPartnershipSalary?: number;
     totalWorkingDays?: number;
     attendedDays?: number;
@@ -67,6 +70,9 @@ export const TeacherPayrollTab = ({
     isHybrid = false,
     partnershipPercentage,
     directorReceivedTotal = 0,
+    totalCollected = 0,
+    totalCollectedByManager = 0,
+    totalCollectedForGroup = 0,
     expectedPartnershipSalary = 0,
     totalWorkingDays = 22,
     attendedDays = 0,
@@ -94,99 +100,174 @@ export const TeacherPayrollTab = ({
     const examIncentivesTotal = !isPartnership ? (examProduction?.totalEarned || 0) : 0;
     const totalRewards = autoRewards + manualRewardsTotal + examIncentivesTotal;
     const totalDeductions = autoDeductions + manualDeductionsTotal;
+    const overpaidBeyondEntitlement = totalPaid > 0
+        ? Math.max(0, Math.round((totalPaid - totalEntitlement) * 100) / 100)
+        : 0;
+    const actualAppliedDeduction = totalPaid > 0
+        ? Math.max(0, Math.round((totalDeductions - overpaidBeyondEntitlement) * 100) / 100)
+        : 0;
+    const waivedDeduction = totalPaid > 0
+        ? Math.max(0, Math.round((totalDeductions - actualAppliedDeduction) * 100) / 100)
+        : 0;
+
+    const teacherPct = partnershipPercentage || 0;
+    const managerPct = Math.max(0, 100 - teacherPct);
+    const groupCollectedTotal = totalCollected + totalCollectedByManager;
+    const teacherExpectedAmount = Math.round(((groupCollectedTotal * teacherPct) / 100) * 100) / 100;
+    const managerExpectedAmount = Math.round(((groupCollectedTotal * managerPct) / 100) * 100) / 100;
+    const managerActualReceived = Math.round((directorReceivedTotal - totalPaid) * 100) / 100;
 
     return (
         <div className="space-y-6 animate-in fade-in duration-500 pb-10">
 
             {/* بطاقة الراتب الرئيسية */}
-            <div className="bg-white rounded-[28px] md:rounded-[40px] border border-gray-100 p-3.5 md:p-7 shadow-sm space-y-4 md:space-y-6 overflow-hidden relative">
+            <div className="bg-white rounded-[28px] md:rounded-[40px] border border-gray-100 p-3.5 md:p-7 shadow-sm space-y-3.5 md:space-y-5 overflow-hidden relative">
 
-                {/* شريط الملخص المالي الموحد */}
-                <div className="rounded-2xl md:rounded-3xl bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 text-white p-4 md:p-6 shadow-xl shadow-slate-900/10 relative overflow-hidden">
-                    <div className="absolute -top-16 -left-16 w-44 h-44 bg-emerald-500/10 rounded-full blur-2xl pointer-events-none" />
-                    <div className="absolute -bottom-16 -right-16 w-44 h-44 bg-amber-500/10 rounded-full blur-2xl pointer-events-none" />
-
-                    {/* السطر العلوي: العنوان والشهر ونوع المحاسبة */}
-                    <div className="flex items-center justify-between gap-2 pb-3 border-b border-white/10 relative z-10">
-                        <div className="flex items-baseline gap-1.5 min-w-0">
-                            <h3 className="text-sm md:text-xl font-black text-white shrink-0">الراتب</h3>
-                            <span className="text-[10px] md:text-xs font-bold text-slate-400 truncate">· {selectedMonth}</span>
-                        </div>
-                        <span className={cn(
-                            "px-2.5 py-1 rounded-full text-[10px] md:text-xs font-black border shrink-0",
-                            (isPartnership || isHybrid)
-                                ? "bg-amber-400/15 text-amber-300 border-amber-400/30"
-                                : "bg-white/10 text-slate-200 border-white/15"
-                        )}>
-                            {isHybrid ? `نظام مزدوج ${partnershipPercentage}%` : isPartnership ? `شراكة ${partnershipPercentage}%` : 'راتب ثابت'}
-                        </span>
+                {/* رأس البطاقة */}
+                <div className="flex items-center justify-between gap-2 pb-2 border-b border-gray-100">
+                    <div className="flex items-baseline gap-1.5 min-w-0">
+                        <h3 className="text-base md:text-xl font-black text-gray-900 shrink-0">الراتب</h3>
+                        <span className="text-[11px] md:text-xs font-bold text-gray-400 truncate">· {selectedMonth}</span>
                     </div>
+                    <span className={cn(
+                        "px-2.5 py-1 rounded-full text-[10px] md:text-xs font-black border shrink-0",
+                        (isPartnership || isHybrid)
+                            ? "bg-amber-50 text-amber-700 border-amber-200"
+                            : "bg-slate-100 text-slate-700 border-slate-200"
+                    )}>
+                        {isHybrid ? `نظام مزدوج ${teacherPct}%` : isPartnership ? `شراكة ${teacherPct}%` : 'راتب ثابت'}
+                    </span>
+                </div>
 
-                    {/* السطر السفلي: الراتب + الاستحقاق + المتبقي في صف واحد مقسّم */}
-                    <div className="grid grid-cols-3 divide-x divide-x-reverse divide-white/10 pt-3.5 text-center relative z-10">
-                        <div className="px-1 md:px-3 min-w-0">
-                            <p className="text-[9px] md:text-xs font-bold text-slate-400 truncate">
-                                {(isPartnership || isHybrid) ? 'الراتب المتوقع' : 'الراتب الأساسي'}
-                            </p>
-                            <p className="text-base md:text-3xl font-black text-amber-300 font-sans mt-0.5 truncate">
-                                {(isPartnership || isHybrid ? expectedPartnershipSalary : basicSalary).toLocaleString()}
-                            </p>
-                            <p className="text-[8px] md:text-[10px] font-bold text-slate-400 mt-0.5">
-                                {(isPartnership || isHybrid) ? `نسبة ${partnershipPercentage}%` : 'ج.م'}
-                            </p>
+                {(isPartnership || isHybrid) ? (
+                    <div className="space-y-2.5 md:space-y-3">
+                        {/* 1. إجمالي المجموعة */}
+                        <div className="rounded-2xl bg-gradient-to-l from-slate-900 to-slate-800 text-white p-3.5 md:p-4 shadow-sm flex items-center justify-between gap-3">
+                            <div className="min-w-0 text-right">
+                                <p className="text-xs md:text-sm font-black text-white">إجمالي المجموعة</p>
+                                <p className="text-[10px] md:text-xs font-bold text-slate-300 mt-0.5">
+                                    المدرس: {totalCollected.toLocaleString()} ج.م + المدير: {totalCollectedByManager.toLocaleString()} ج.م
+                                    {directorReceivedTotal !== groupCollectedTotal && (
+                                        <span className="text-amber-300 mr-1.5">· استلم المدير: {directorReceivedTotal.toLocaleString()} ج.م</span>
+                                    )}
+                                </p>
+                            </div>
+                            <span className="text-lg md:text-2xl font-black text-amber-300 font-sans whitespace-nowrap shrink-0">
+                                {groupCollectedTotal.toLocaleString()} ج.م
+                            </span>
                         </div>
 
-                        <div className="px-1 md:px-3 min-w-0">
-                            <p className="text-[9px] md:text-xs font-bold text-slate-400 truncate">إجمالي الاستحقاق</p>
-                            <p className="text-base md:text-3xl font-black text-white font-sans mt-0.5 truncate">
-                                {totalEntitlement.toLocaleString()}
-                            </p>
-                            <p className="text-[8px] md:text-[10px] font-bold text-slate-400 mt-0.5">ج.م</p>
-                        </div>
+                        {/* 2. المدير  |  3. المدرس (كل منهما بحقلين: النسبة المتوقعة + ما تم قبضه فعلياً) */}
+                        <div className="grid grid-cols-2 gap-2.5 md:gap-3 items-stretch">
+                            <div className="bg-slate-50 border border-slate-200/80 p-3 md:p-4 rounded-2xl flex flex-col justify-between gap-2">
+                                <div className="flex items-center justify-between gap-1">
+                                    <span className="text-xs md:text-sm font-black text-slate-800">المدير</span>
+                                    <span className="text-[10px] font-black bg-white border border-slate-200 text-slate-600 px-1.5 py-0.5 rounded-md">{managerPct}%</span>
+                                </div>
+                                <div className="space-y-1.5 pt-1 border-t border-slate-200/70">
+                                    <div className="flex items-center justify-between gap-1 text-[10px] md:text-xs">
+                                        <span className="font-bold text-slate-500">النسبة المتوقعة ({managerPct}%)</span>
+                                        <span className="font-black font-sans text-slate-800 whitespace-nowrap">{managerExpectedAmount.toLocaleString()} ج.م</span>
+                                    </div>
+                                    <div className="flex items-center justify-between gap-1 text-[10px] md:text-xs">
+                                        <span className="font-bold text-slate-500">ما تم قبضه فعلياً</span>
+                                        <span className={cn(
+                                            "font-black font-sans whitespace-nowrap",
+                                            managerActualReceived < 0 ? "text-rose-600" : "text-emerald-700"
+                                        )}>
+                                            {managerActualReceived.toLocaleString()} ج.م
+                                        </span>
+                                    </div>
+                                </div>
+                            </div>
 
-                        <div className="px-1 md:px-3 min-w-0">
-                            <p className="text-[9px] md:text-xs font-bold text-slate-400 truncate">المتبقي للصرف</p>
-                            <p className="text-base md:text-3xl font-black text-emerald-400 font-sans mt-0.5 truncate">
-                                {remainingToPay.toLocaleString()}
-                            </p>
-                            <p className="text-[8px] md:text-[10px] font-bold text-emerald-300/70 mt-0.5">ج.م</p>
+                            <div className="bg-blue-50/70 border border-blue-100 p-3 md:p-4 rounded-2xl flex flex-col justify-between gap-2">
+                                <div className="flex items-center justify-between gap-1">
+                                    <span className="text-xs md:text-sm font-black text-blue-800">المدرس</span>
+                                    <span className="text-[10px] font-black bg-white border border-blue-200 text-blue-700 px-1.5 py-0.5 rounded-md">{teacherPct}%</span>
+                                </div>
+                                <div className="space-y-1.5 pt-1 border-t border-blue-200/60">
+                                    <div className="flex items-center justify-between gap-1 text-[10px] md:text-xs">
+                                        <span className="font-bold text-blue-600">النسبة المتوقعة ({teacherPct}%)</span>
+                                        <span className="font-black font-sans text-blue-900 whitespace-nowrap">{teacherExpectedAmount.toLocaleString()} ج.م</span>
+                                    </div>
+                                    <div className="flex items-center justify-between gap-1 text-[10px] md:text-xs">
+                                        <span className="font-bold text-blue-600">
+                                            ما تم قبضه فعلياً
+                                            {paymentsHistory.length > 0 && <span className="text-[9px] text-blue-400 mr-1">({paymentsHistory.length})</span>}
+                                        </span>
+                                        <span className="font-black font-sans text-purple-700 whitespace-nowrap">{totalPaid.toLocaleString()} ج.م</span>
+                                    </div>
+                                    {isHybrid && (
+                                        <p className="text-[9px] font-bold text-blue-500">
+                                            أساسي 65%: {basicSalary.toLocaleString()} + حوافز 35%: {examProduction?.totalEarned.toLocaleString() || 0}
+                                        </p>
+                                    )}
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                ) : (
+                    /* الراتب الأساسي للراتب الثابت + ما تم قبضه فعلياً */
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 md:gap-3">
+                        <div className="bg-slate-900 text-white p-3.5 md:p-4 rounded-2xl flex items-center justify-between gap-2">
+                            <div>
+                                <p className="text-xs md:text-sm font-black">الراتب الأساسي</p>
+                                <p className="text-[10px] md:text-xs font-bold text-slate-300 mt-0.5">
+                                    {attendedDays} من {totalWorkingDays} يوم عمل · {dailyRate.toLocaleString()} ج.م/يوم
+                                </p>
+                            </div>
+                            <span className="text-lg md:text-2xl font-black text-amber-300 font-sans whitespace-nowrap">{basicSalary.toLocaleString()} ج.م</span>
+                        </div>
+                        <div className="bg-purple-50/70 border border-purple-100 p-3.5 md:p-4 rounded-2xl flex items-center justify-between gap-2">
+                            <div>
+                                <p className="text-xs md:text-sm font-black text-purple-800">ما تم قبضه فعلياً</p>
+                                <p className="text-[10px] md:text-xs font-bold text-purple-500 mt-0.5">{paymentsHistory.length} دفعة مسجلة</p>
+                            </div>
+                            <span className="text-lg md:text-2xl font-black text-purple-700 font-sans whitespace-nowrap">{totalPaid.toLocaleString()} ج.م</span>
+                        </div>
+                    </div>
+                )}
+
+                {/* 4. الخصومات (الأساسية + الخصم الفعلي + ما تم التجاوز عنه) */}
+                <div className="bg-rose-50/70 border border-rose-100 p-3 md:p-4 rounded-2xl space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-baseline gap-2">
+                            <span className="text-xs md:text-sm font-black text-rose-800">الخصومات</span>
+                            {!isPartnership && (
+                                <span className="text-[9px] font-bold text-rose-400">من الأساسي فقط</span>
+                            )}
+                        </div>
+                    </div>
+                    <div className="grid grid-cols-3 gap-2 pt-1.5 border-t border-rose-200/60">
+                        <div className="bg-white/80 border border-rose-100 rounded-xl p-2 text-center">
+                            <span className="text-[9px] md:text-[10px] font-bold text-rose-600 block">الخصومات الأساسية</span>
+                            <span className="text-xs md:text-sm font-black font-sans text-rose-700">-{totalDeductions.toLocaleString()} ج.م</span>
+                        </div>
+                        <div className="bg-white/80 border border-rose-100 rounded-xl p-2 text-center">
+                            <span className="text-[9px] md:text-[10px] font-bold text-rose-800 block">الخصم الفعلي</span>
+                            <span className="text-xs md:text-sm font-black font-sans text-rose-900">-{actualAppliedDeduction.toLocaleString()} ج.م</span>
+                        </div>
+                        <div className="bg-white/80 border border-emerald-100 rounded-xl p-2 text-center">
+                            <span className="text-[9px] md:text-[10px] font-bold text-emerald-700 block">تم التجاوز عنه</span>
+                            <span className="text-xs md:text-sm font-black font-sans text-emerald-700">{waivedDeduction.toLocaleString()} ج.م</span>
                         </div>
                     </div>
                 </div>
 
-                {/* شبكة تفاصيل الحساب (2×2 مدمجة وواضحة) */}
-                <div className="grid grid-cols-2 gap-2.5 md:gap-3.5 relative z-10">
-                    <div className="bg-slate-50/90 border border-slate-100 p-3 md:p-4 rounded-2xl flex flex-col justify-between gap-1">
-                        <span className="text-[10px] md:text-xs font-bold text-slate-500">
-                            {isPartnership ? 'استحقاق الشراكة' : isHybrid ? 'الأساسي (65% من النسبة)' : 'الراتب الأساسي'}
-                        </span>
-                        <span className="text-sm md:text-xl font-black font-sans text-slate-900">{basicSalary.toLocaleString()} ج.م</span>
-                        <span className="text-[9px] md:text-[10px] font-bold text-slate-400">
-                            {(isPartnership || isHybrid)
-                                ? `استلام المدير: ${directorReceivedTotal?.toLocaleString()} ج.م`
-                                : `${attendedDays} من ${totalWorkingDays} يوم عمل`}
-                        </span>
+                {/* 5. المكافآت  |  6. المتبقي */}
+                <div className="grid grid-cols-2 gap-2.5 md:gap-3 items-stretch">
+                    <div className="bg-emerald-50/70 border border-emerald-100 p-3 md:p-4 rounded-2xl flex flex-col justify-between gap-1">
+                        <span className="text-[11px] md:text-xs font-black text-emerald-700">المكافآت</span>
+                        <span className="text-base md:text-2xl font-black font-sans text-emerald-600">+{totalRewards.toLocaleString()} ج.م</span>
                     </div>
 
-                    <div className="bg-purple-50/60 border border-purple-100 p-3 md:p-4 rounded-2xl flex flex-col justify-between gap-1">
-                        <span className="text-[10px] md:text-xs font-bold text-purple-700">تم صرفه</span>
-                        <span className="text-sm md:text-xl font-black font-sans text-purple-700">{totalPaid.toLocaleString()} ج.م</span>
-                        <span className="text-[9px] md:text-[10px] font-bold text-purple-500">
-                            {paymentsHistory.length} دفعة مسجّلة
+                    <div className="bg-gradient-to-br from-teal-500 to-emerald-600 text-white p-3 md:p-4 rounded-2xl shadow-md shadow-teal-500/20 flex flex-col justify-between gap-1">
+                        <span className="text-[11px] md:text-xs font-black text-teal-50">المتبقي</span>
+                        <span className="text-base md:text-2xl font-black font-sans">{remainingToPay.toLocaleString()} ج.م</span>
+                        <span className="text-[9px] md:text-[10px] font-bold text-teal-100/80">
+                            صافي الاستحقاق: {totalEntitlement.toLocaleString()} ج.م
                         </span>
-                    </div>
-
-                    <div className="bg-emerald-50/60 border border-emerald-100 p-3 md:p-4 rounded-2xl flex flex-col justify-between gap-1">
-                        <span className="text-[10px] md:text-xs font-bold text-emerald-700">المكافآت والحوافز</span>
-                        <span className="text-sm md:text-xl font-black font-sans text-emerald-600">+{totalRewards.toLocaleString()} ج.م</span>
-                    </div>
-
-                    <div className="bg-rose-50/60 border border-rose-100 p-3 md:p-4 rounded-2xl flex flex-col justify-between gap-1">
-                        <span className="text-[10px] md:text-xs font-bold text-rose-700">الخصومات والاستقطاعات</span>
-                        <span className="text-sm md:text-xl font-black font-sans text-rose-600">-{totalDeductions.toLocaleString()} ج.م</span>
-                        {!isPartnership && (
-                            <span className="text-[9px] md:text-[10px] font-bold text-rose-400">تُخصم من الأساسي فقط</span>
-                        )}
                     </div>
                 </div>
 

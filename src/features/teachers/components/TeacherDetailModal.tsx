@@ -806,6 +806,9 @@ export default function TeacherDetailModal({
                             isHybrid={isHybrid}
                             partnershipPercentage={partnershipPercentage}
                             directorReceivedTotal={directorReceivedTotal}
+                            totalCollected={totalCollected}
+                            totalCollectedByManager={totalCollectedByManager}
+                            totalCollectedForGroup={totalCollectedForGroup}
                             expectedPartnershipSalary={salaryStats.expectedPartnershipSalary}
                             examProduction={examProduction}
                         />
