@@ -8,7 +8,8 @@
     "analyze": "cross-env ANALYZE=true next build --webpack",
     "start": "next start",
     "lint": "eslint",
-    "test": "vitest run"
+    "test": "vitest run",
+    "latest-version": "node -e \"const repo = require('child_process').execSync('git remote get-url origin').toString().replace('https://', '').replace('.git', '').trim(); fetch('https://api.github.com/repos/' + repo + '/releases/latest', {headers: {'User-Agent': 'Node'}}).then(r => r.json()).then(d => { if(d.tag_name) console.log('النسخة الأخيرة:', d.tag_name); else console.log('لا توجد إصدارات بعد'); }).catch(e => console.error('حدث خطأ:', e.message))\""
   },
   "dependencies": {
     "@ducanh2912/next-pwa": "^10.2.9",
