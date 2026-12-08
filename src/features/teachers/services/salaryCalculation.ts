@@ -185,7 +185,7 @@ export const computeTeacherSalaryStats = (input: TeacherSalaryInput): TeacherSal
         );
     };
 
-    // 1. المصروفات المتوقعة
+    // 1. Expected expenses (المصروفات المتوقعة)
     // تشمل الطلاب غير المؤرشفين أو الذين تم أرشفهم بعد الشهر المحدد
     const expectedExpenses = students
         .filter(s => {
