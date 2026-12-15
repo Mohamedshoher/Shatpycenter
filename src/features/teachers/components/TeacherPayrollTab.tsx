@@ -26,6 +26,7 @@ interface TeacherPayrollTabProps {
     totalEntitlement: number;
     remainingToPay: number;
     isTeacher: boolean;
+    isDirector?: boolean;
     paymentsHistory: FinancialTransaction[];
     handlePaySalary: (amount: number, description: string) => void;
     handleSendReport: () => void;
@@ -62,6 +63,7 @@ export const TeacherPayrollTab = ({
     totalEntitlement,
     remainingToPay,
     isTeacher,
+    isDirector = false,
     paymentsHistory,
     handlePaySalary,
     handleSendReport,
@@ -157,29 +159,34 @@ export const TeacherPayrollTab = ({
                             </span>
                         </div>
 
-                        {/* 2. المدير  |  3. المدرس (كل منهما بحقلين: النسبة المتوقعة + ما تم قبضه فعلياً) */}
-                        <div className="grid grid-cols-2 gap-2.5 md:gap-3 items-stretch">
-                            <div className="bg-slate-50 border border-slate-200/80 p-3 md:p-4 rounded-2xl flex flex-col justify-between gap-2">
-                                <div className="flex items-center justify-between gap-1">
-                                    <span className="text-xs md:text-sm font-black text-slate-800">المدير</span>
-                                    <span className="text-[10px] font-black bg-white border border-slate-200 text-slate-600 px-1.5 py-0.5 rounded-md">{managerPct}%</span>
-                                </div>
-                                <div className="space-y-1.5 pt-1 border-t border-slate-200/70">
-                                    <div className="flex items-center justify-between gap-1 text-[10px] md:text-xs">
-                                        <span className="font-bold text-slate-500">النسبة المتوقعة ({managerPct}%)</span>
-                                        <span className="font-black font-sans text-slate-800 whitespace-nowrap">{managerExpectedAmount.toLocaleString()} ج.م</span>
+                        {/* 2. المدير (للمدير فقط)  |  3. المدرس (كل منهما بحقلين: النسبة المتوقعة + ما تم قبضه فعلياً) */}
+                        <div className={cn(
+                            "grid gap-2.5 md:gap-3 items-stretch",
+                            isDirector ? "grid-cols-2" : "grid-cols-1"
+                        )}>
+                            {isDirector && (
+                                <div className="bg-slate-50 border border-slate-200/80 p-3 md:p-4 rounded-2xl flex flex-col justify-between gap-2">
+                                    <div className="flex items-center justify-between gap-1">
+                                        <span className="text-xs md:text-sm font-black text-slate-800">المدير</span>
+                                        <span className="text-[10px] font-black bg-white border border-slate-200 text-slate-600 px-1.5 py-0.5 rounded-md">{managerPct}%</span>
                                     </div>
-                                    <div className="flex items-center justify-between gap-1 text-[10px] md:text-xs">
-                                        <span className="font-bold text-slate-500">ما تم قبضه فعلياً</span>
-                                        <span className={cn(
-                                            "font-black font-sans whitespace-nowrap",
-                                            managerActualReceived < 0 ? "text-rose-600" : "text-emerald-700"
-                                        )}>
-                                            {managerActualReceived.toLocaleString()} ج.م
-                                        </span>
+                                    <div className="space-y-1.5 pt-1 border-t border-slate-200/70">
+                                        <div className="flex items-center justify-between gap-1 text-[10px] md:text-xs">
+                                            <span className="font-bold text-slate-500">النسبة المتوقعة ({managerPct}%)</span>
+                                            <span className="font-black font-sans text-slate-800 whitespace-nowrap">{managerExpectedAmount.toLocaleString()} ج.م</span>
+                                        </div>
+                                        <div className="flex items-center justify-between gap-1 text-[10px] md:text-xs">
+                                            <span className="font-bold text-slate-500">ما تم قبضه فعلياً</span>
+                                            <span className={cn(
+                                                "font-black font-sans whitespace-nowrap",
+                                                managerActualReceived < 0 ? "text-rose-600" : "text-emerald-700"
+                                            )}>
+                                                {managerActualReceived.toLocaleString()} ج.م
+                                            </span>
+                                        </div>
                                     </div>
                                 </div>
-                            </div>
+                            )}
 
                             <div className="bg-blue-50/70 border border-blue-100 p-3 md:p-4 rounded-2xl flex flex-col justify-between gap-2">
                                 <div className="flex items-center justify-between gap-1">

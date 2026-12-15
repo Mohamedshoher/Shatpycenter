@@ -798,6 +798,7 @@ export default function TeacherDetailModal({
                             dailyHours={dailyHours}
                             weeklyWorkingDays={weeklyWorkingDays}
                             isTeacher={isTeacher}
+                            isDirector={user?.role === 'director'}
                             paymentsHistory={paymentsHistory}
                             handlePaySalary={handlePaySalary}
                             handleSendReport={handleSendReport}
