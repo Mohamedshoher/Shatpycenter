@@ -26,6 +26,7 @@ import { FadeIn, SlideIn } from '@/components/ui/transition';
 import type { TransactionData } from '@/features/finance/components/AddTransactionModal';
 import { useTeachers } from '@/features/teachers/hooks/useTeachers';
 import { useStudents } from '@/features/students/hooks/useStudents';
+import { useAllAttendance } from '@/features/students/hooks/useAllAttendance';
 import { useGroups } from '@/features/groups/hooks/useGroups';
 import { useAllTeachersAttendance } from '@/features/teachers/hooks/useTeacherAttendance';
 import { teacherDeductionService } from '@/features/teachers/services/deductionService';
@@ -156,6 +157,15 @@ export default function FinancePage() {
         enabled: isClient && !!selectedMonth
     });
 
+    const { data: studentAttendanceByMonth = {} } = useAllAttendance(isClient ? selectedMonth : '');
+    const presentCountByStudent = useMemo(() => {
+        const map = new Map<string, number>();
+        Object.entries(studentAttendanceByMonth).forEach(([studentId, records]) => {
+            map.set(studentId, records.filter((r) => r.status === 'present').length);
+        });
+        return map;
+    }, [studentAttendanceByMonth]);
+
     // إلغاء عجز مدرّس بالكامل عن الشهر المختار: إعفاء جماعي لكل طلابه غير المسددين دفعة واحدة
     const cancelTeacherDeficitMutation = useMutation({
         mutationFn: async (params: { teacherId: string; students: { id: string; name: string; remaining: number }[] }) => {
@@ -259,15 +269,17 @@ export default function FinancePage() {
         const totalExp = expenseTransactions.reduce((sum, tr) => sum + tr.amount, 0);
 
         const exemptedIds = new Set(exemptions.map((e) => e.student_id));
-        // العجز يُحسب على عدد الطلاب المديونين وليس فرق (محصل - متوقع): أي طالب لم يسدد
-        // قسطه بالكامل (حتى لو دفع جزءاً منه) يُحسب عليه كامل القسط الشهري في العجز
+        // العجز الفعلي: يُحسب فقط على الطلاب الذين حضروا 5 حصص فأكثر في الشهر،
+        // بمقدار المبلغ المتبقي غير المدفوع فعلياً (القسط - المدفوع).
         const totalDeficit = Object.entries(collectionsByTeacher).reduce((sum, [id]) => {
             const tGroups = groups.filter(g => g.teacherId === id).map(g => g.id);
             const tStudents = students.filter(s => s.groupId && tGroups.includes(s.groupId) && s.status !== 'archived' && s.enrollmentDate && s.enrollmentDate.length >= 7 && s.enrollmentDate.substring(0, 7) <= selectedMonth);
             return sum + tStudents.reduce((acc, s) => {
+                if ((presentCountByStudent.get(s.id) || 0) < 5) return acc;
                 const paid = allFees.filter((f) => f.studentId === s.id).reduce((a, f) => a + (Number(f.amount?.toString().replace(/[^0-9.]/g, '')) || 0), 0);
                 const amt = Number(s.monthlyAmount) || 0;
-                return acc + (amt > paid && !exemptedIds.has(s.id) ? amt : 0);
+                const remaining = Math.max(0, amt - paid);
+                return acc + (remaining > 0 && !exemptedIds.has(s.id) ? remaining : 0);
             }, 0);
         }, 0);
 
@@ -323,7 +335,7 @@ export default function FinancePage() {
             unpaidCount,
             totalRemaining,
         };
-    }, [filteredTransactions, teachers, students, groups, allFees, user?.displayName, exemptions, selectedMonth, monthDeductions, allAttendanceMap]);
+    }, [filteredTransactions, teachers, students, groups, allFees, user?.displayName, exemptions, selectedMonth, monthDeductions, allAttendanceMap, presentCountByStudent]);
 
     const developmentAmount = Math.floor(fromTeachers * 0.04 * 100) / 100;
 
@@ -392,12 +404,28 @@ export default function FinancePage() {
                 allTeachers: teachers,
                 exams: monthExams
             });
+            const totalDeductions = stats.autoDeductions + stats.manualDeductionsTotal;
+            const overpaidBeyondEntitlement = stats.totalPaid > 0
+                ? Math.max(0, Math.round((stats.totalPaid - stats.totalEntitlement) * 100) / 100)
+                : 0;
+            const actualAppliedDeduction = stats.totalPaid > 0
+                ? Math.max(0, Math.round((totalDeductions - overpaidBeyondEntitlement) * 100) / 100)
+                : 0;
+            const waivedDeduction = stats.totalPaid > 0
+                ? Math.max(0, Math.round((totalDeductions - actualAppliedDeduction) * 100) / 100)
+                : 0;
             const deduction = stats.manualDeductionsTotal + (stats.isPartnership || stats.isHybrid ? stats.autoDeductions : 0);
             return {
                 teacher: t,
                 paidAmount: stats.totalPaid,
                 entitlement: stats.totalEntitlement,
                 deduction,
+                absentDays: stats.absentDays,
+                autoDeductions: stats.autoDeductions,
+                manualDeductionsTotal: stats.manualDeductionsTotal,
+                totalDeductions,
+                actualAppliedDeduction,
+                waivedDeduction,
                 afterDeduction: stats.totalEntitlement,
                 remaining: stats.remainingToPay,
                 isPartnership: stats.isPartnership,
@@ -504,24 +532,24 @@ export default function FinancePage() {
             const tGroups = groups.filter(g => g.teacherId === id).map(g => g.id);
             const tStudents = students.filter(s => s.groupId && tGroups.includes(s.groupId) && s.status !== 'archived' && s.enrollmentDate && s.enrollmentDate.length >= 7 && s.enrollmentDate.substring(0, 7) <= selectedMonth);
             let deficit = 0, rawDeficit = 0, expected = 0;
-            // كل الطلاب غير المسددين فعلياً بغض النظر عن إعفائهم - تُستخدم لمعرفة هل عجز
-            // المدرّس "صفر" لأنه حُصِّل فعلاً أم لأن كل من عليه عجز أُعفي (حتى يمكن التراجع)
-            // العجز يُحسب بعدد الطلاب المديونين: أي طالب لم يسدد بالكامل (حتى لو دفع جزءاً)
-            // يُحسب عليه كامل القسط الشهري في العجز، وليس فرق الباقي فقط
+            // العجز الفعلي: يُحسب فقط على الطلاب الذين حضروا 5 حصص فأكثر في الشهر
+            // بمقدار المبلغ المتبقي فعلياً (القسط - المدفوع)، أما من حضر أقل من 5 حصص فلا يُحسب في العجز.
             const unpaidStudentsList: { id: string; name: string; remaining: number }[] = [];
             tStudents.forEach(s => {
                 const paid = allFees.filter((f) => f.studentId === s.id).reduce((a, f) => a + (Number(f.amount?.toString().replace(/[^0-9.]/g, '')) || 0), 0);
                 const amt = Number(s.monthlyAmount) || 0;
                 expected += amt;
-                if (amt > paid) {
-                    rawDeficit += amt;
-                    unpaidStudentsList.push({ id: s.id, name: s.fullName, remaining: amt });
-                    if (!exemptedIds.has(s.id)) deficit += amt;
+                if ((presentCountByStudent.get(s.id) || 0) < 5) return;
+                const remaining = Math.max(0, amt - paid);
+                if (remaining > 0) {
+                    rawDeficit += remaining;
+                    unpaidStudentsList.push({ id: s.id, name: s.fullName, remaining });
+                    if (!exemptedIds.has(s.id)) deficit += remaining;
                 }
             });
-            return { teacherId: id, teacherName: teacher?.fullName || id, collected: data.amount, count: data.count, deficit, rawDeficit, expected, unpaidStudents: tStudents.filter(s => { const paid = allFees.filter((f) => f.studentId === s.id).reduce((a, f) => a + (Number(f.amount?.toString().replace(/[^0-9.]/g, '')) || 0), 0); return paid < (Number(s.monthlyAmount) || 0); }).length, unpaidStudentsList };
+            return { teacherId: id, teacherName: teacher?.fullName || id, collected: data.amount, count: data.count, deficit, rawDeficit, expected, unpaidStudents: unpaidStudentsList.length, unpaidStudentsList };
         }).sort((a, b) => b.deficit - a.deficit);
-    }, [teachers, allFees, students, groups, exemptions, selectedMonth]);
+    }, [teachers, allFees, students, groups, exemptions, selectedMonth, presentCountByStudent]);
 
     const deliveryDeficitByTeacher = useMemo(() => {
         const normalize = (s: string) => { if (!s) return ''; return s.replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/[ءئؤ]/g, '').replace(/[ًٌٍَُِّ]/g, '').replace(/\s+/g, '').trim(); };
@@ -562,26 +590,24 @@ export default function FinancePage() {
             const student = students.find(s => s.id === ex.student_id);
             return { id: ex.id, studentName: ex.student_name || student?.fullName || 'طالب', amount: ex.amount, exemptedBy: ex.exempted_by || 'المدير' };
         });
-        const filteredDeductions = monthDeductions.filter((d) => {
-            const dm = `${new Date(d.appliedDate).getFullYear()}-${String(new Date(d.appliedDate).getMonth() + 1).padStart(2, '0')}`;
-            return dm === selectedMonth && d.status === 'applied' && !d.reason.startsWith('مكافأة:');
-        });
-        const deductionList = teachers.map(t => {
-            const manual = filteredDeductions.filter((d) => d.teacherId === t.id).reduce((a, d) => a + d.amount, 0);
-            const att = allAttendanceMap[t.id] || {};
-            const absence = Object.values(att).reduce((acc: number, stat) => { if (stat === 'absent') return acc + 1; if (stat === 'double_absent') return acc + 2; if (stat === 'three_quarters') return acc + 0.75; if (stat === 'half') return acc + 0.5; if (stat === 'quarter') return acc + 0.25; return acc; }, 0);
-            const weeklyWorkingDays = Number(t.weeklyWorkingDays) || 5;
-            const standardWorkingDays = Math.max(1, Math.round(weeklyWorkingDays * 4.33));
-            const daily = t.accountingType === 'partnership'
-                ? ((Number(t.partnershipPercentage) || 0) / standardWorkingDays)
-                : t.accountingType === 'hybrid'
-                    ? (((Number(t.partnershipPercentage) || 0) * 0.65) / standardWorkingDays)
-                    : ((Number(t.salary) || 1000) / standardWorkingDays);
-            const total = Math.round((manual + absence) * daily);
-            return total > 0 ? { teacherId: t.id, teacherName: t.fullName, amount: total, manualDays: manual, absenceDays: absence } : null;
-        }).filter((d): d is NonNullable<typeof d> => d !== null).sort((a, b) => b.amount - a.amount);
-        return { collections, exemptionList, deductionList };
-    }, [deficitPerTeacher, exemptions, students, teachers, selectedMonth, monthDeductions, allAttendanceMap]);
+        const deductionList = teacherPaymentStatus.all
+            .filter(t => t.totalDeductions > 0 || t.actualAppliedDeduction > 0 || t.waivedDeduction > 0)
+            .map(t => ({
+                teacherId: t.teacher.id,
+                teacherName: t.teacher.fullName,
+                absenceDays: t.absentDays,
+                autoDeductions: t.autoDeductions,
+                manualDeductions: t.manualDeductionsTotal,
+                baseAmount: Math.round(t.totalDeductions * 100) / 100,
+                actualAmount: t.actualAppliedDeduction,
+                waivedAmount: t.waivedDeduction,
+                paidAmount: t.paidAmount,
+            }))
+            .sort((a, b) => (b.actualAmount - a.actualAmount) || (b.waivedAmount - a.waivedAmount) || (b.baseAmount - a.baseAmount));
+        const totalActualDeductions = Math.round(deductionList.reduce((sum, d) => sum + d.actualAmount, 0) * 100) / 100;
+        const totalWaivedDeductions = Math.round(deductionList.reduce((sum, d) => sum + d.waivedAmount, 0) * 100) / 100;
+        return { collections, exemptionList, deductionList, totalActualDeductions, totalWaivedDeductions };
+    }, [deficitPerTeacher, exemptions, students, teacherPaymentStatus.all]);
 
     const handleAddTransaction = () => {
         setIsModalOpen(false);
@@ -669,10 +695,10 @@ export default function FinancePage() {
             />
 
             {/* Salary Status Modal */}
-            <FadeIn show={isSalaryStatusOpen} className="fixed inset-0 z-[100]">
+            <FadeIn show={isSalaryStatusOpen} className="fixed inset-0 z-[150]">
                 <div onClick={() => setIsSalaryStatusOpen(false)} className="absolute inset-0 bg-slate-900/60 backdrop-blur-md" />
             </FadeIn>
-            <SlideIn show={isSalaryStatusOpen} className="fixed top-[4%] left-1/2 -translate-x-1/2 w-[94%] sm:w-[95%] max-w-6xl bg-white rounded-[40px] shadow-2xl z-[101] overflow-hidden flex flex-col max-h-[92vh] border border-white/20">
+            <SlideIn show={isSalaryStatusOpen} className="fixed top-[4%] left-1/2 -translate-x-1/2 w-[94%] sm:w-[95%] max-w-6xl bg-white rounded-[40px] shadow-2xl z-[151] overflow-hidden flex flex-col max-h-[92vh] border border-white/20">
                 <div className="p-6 border-b border-gray-50 flex items-center justify-between bg-white shrink-0">
                     <div className="flex items-center gap-3">
                         <div className="w-12 h-12 bg-emerald-50 rounded-2xl flex items-center justify-center text-emerald-600">
@@ -785,10 +811,10 @@ export default function FinancePage() {
             </SlideIn>
 
             {/* Deficit Modal */}
-            <FadeIn show={isDeficitOpen} className="fixed inset-0 z-[100]">
+            <FadeIn show={isDeficitOpen} className="fixed inset-0 z-[150]">
                 <div onClick={() => setIsDeficitOpen(false)} className="absolute inset-0 bg-slate-900/60 backdrop-blur-md" />
             </FadeIn>
-            <SlideIn show={isDeficitOpen} className="fixed top-[10%] left-1/2 -translate-x-1/2 w-[92%] sm:w-[95%] max-w-4xl bg-white rounded-[40px] shadow-2xl z-[101] overflow-hidden flex flex-col max-h-[80vh] border border-white/20">
+            <SlideIn show={isDeficitOpen} className="fixed top-[10%] left-1/2 -translate-x-1/2 w-[92%] sm:w-[95%] max-w-4xl bg-white rounded-[40px] shadow-2xl z-[151] overflow-hidden flex flex-col max-h-[80vh] border border-white/20">
                 <div className="p-6 border-b border-gray-50 flex items-center justify-between bg-white shrink-0">
                     <div className="flex items-center gap-3">
                         <div className="w-12 h-12 bg-amber-50 rounded-2xl flex items-center justify-center text-amber-600">
@@ -834,7 +860,7 @@ export default function FinancePage() {
                                         </button>
                                         <div className="flex items-center gap-1.5 shrink-0">
                                             <p className={cn("text-lg font-black font-sans", isCancelled ? "text-gray-300 line-through" : "text-amber-600")}>
-                                                {d.rawDeficit.toLocaleString()} <span className="text-[9px]">ج.م</span>
+                                                {(isCancelled ? d.rawDeficit : d.deficit).toLocaleString()} <span className="text-[9px]">ج.م</span>
                                             </p>
                                             {isCancelled ? (
                                                 <button
@@ -906,10 +932,10 @@ export default function FinancePage() {
             </SlideIn>
 
             {/* Manager Direct Modal */}
-            <FadeIn show={isManagerDirectOpen} className="fixed inset-0 z-[100]">
+            <FadeIn show={isManagerDirectOpen} className="fixed inset-0 z-[150]">
                 <div onClick={() => setIsManagerDirectOpen(false)} className="absolute inset-0 bg-slate-900/60 backdrop-blur-md" />
             </FadeIn>
-            <SlideIn show={isManagerDirectOpen} className="fixed top-[10%] left-1/2 -translate-x-1/2 w-[92%] sm:w-[95%] max-w-4xl bg-white rounded-[40px] shadow-2xl z-[101] overflow-hidden flex flex-col max-h-[80vh] border border-white/20">
+            <SlideIn show={isManagerDirectOpen} className="fixed top-[10%] left-1/2 -translate-x-1/2 w-[92%] sm:w-[95%] max-w-4xl bg-white rounded-[40px] shadow-2xl z-[151] overflow-hidden flex flex-col max-h-[80vh] border border-white/20">
                 <div className="p-6 border-b border-gray-50 flex items-center justify-between bg-white shrink-0">
                     <div className="flex items-center gap-3">
                         <div className="w-12 h-12 bg-blue-50 rounded-2xl flex items-center justify-center text-blue-600">
@@ -956,10 +982,10 @@ export default function FinancePage() {
             </SlideIn>
 
             {/* From Teachers Modal */}
-            <FadeIn show={isFromTeachersOpen} className="fixed inset-0 z-[100]">
+            <FadeIn show={isFromTeachersOpen} className="fixed inset-0 z-[150]">
                 <div onClick={() => setIsFromTeachersOpen(false)} className="absolute inset-0 bg-slate-900/60 backdrop-blur-md" />
             </FadeIn>
-            <SlideIn show={isFromTeachersOpen} className="fixed top-[10%] left-1/2 -translate-x-1/2 w-[92%] sm:w-[95%] max-w-4xl bg-white rounded-[40px] shadow-2xl z-[101] overflow-hidden flex flex-col max-h-[80vh] border border-white/20">
+            <SlideIn show={isFromTeachersOpen} className="fixed top-[10%] left-1/2 -translate-x-1/2 w-[92%] sm:w-[95%] max-w-4xl bg-white rounded-[40px] shadow-2xl z-[151] overflow-hidden flex flex-col max-h-[80vh] border border-white/20">
                 <div className="p-6 border-b border-gray-50 flex items-center justify-between bg-white shrink-0">
                     <div className="flex items-center gap-3">
                         <div className="w-12 h-12 bg-sky-50 rounded-2xl flex items-center justify-center text-sky-600">
@@ -1040,10 +1066,10 @@ export default function FinancePage() {
             </SlideIn>
 
             {/* Development Fund Modal (4%) */}
-            <FadeIn show={isDevelopmentOpen} className="fixed inset-0 z-[100]">
+            <FadeIn show={isDevelopmentOpen} className="fixed inset-0 z-[150]">
                 <div onClick={() => setIsDevelopmentOpen(false)} className="absolute inset-0 bg-slate-900/60 backdrop-blur-md" />
             </FadeIn>
-            <SlideIn show={isDevelopmentOpen} className="fixed top-[10%] left-1/2 -translate-x-1/2 w-[92%] sm:w-[95%] max-w-xl bg-white rounded-[40px] shadow-2xl z-[101] overflow-hidden flex flex-col max-h-[80vh] border border-white/20">
+            <SlideIn show={isDevelopmentOpen} className="fixed top-[10%] left-1/2 -translate-x-1/2 w-[92%] sm:w-[95%] max-w-xl bg-white rounded-[40px] shadow-2xl z-[151] overflow-hidden flex flex-col max-h-[80vh] border border-white/20">
                 <div className="p-6 border-b border-gray-50 flex items-center justify-between bg-white shrink-0">
                     <div className="flex items-center gap-3">
                         <div className="w-12 h-12 bg-amber-50 rounded-2xl flex items-center justify-center text-amber-600">
@@ -1084,10 +1110,10 @@ export default function FinancePage() {
             </SlideIn>
 
             {/* Other Income Modal */}
-            <FadeIn show={isOtherIncomeOpen} className="fixed inset-0 z-[100]">
+            <FadeIn show={isOtherIncomeOpen} className="fixed inset-0 z-[150]">
                 <div onClick={() => setIsOtherIncomeOpen(false)} className="absolute inset-0 bg-slate-900/60 backdrop-blur-md" />
             </FadeIn>
-            <SlideIn show={isOtherIncomeOpen} className="fixed top-[10%] left-1/2 -translate-x-1/2 w-[92%] sm:w-[95%] max-w-4xl bg-white rounded-[40px] shadow-2xl z-[101] overflow-hidden flex flex-col max-h-[80vh] border border-white/20">
+            <SlideIn show={isOtherIncomeOpen} className="fixed top-[10%] left-1/2 -translate-x-1/2 w-[92%] sm:w-[95%] max-w-4xl bg-white rounded-[40px] shadow-2xl z-[151] overflow-hidden flex flex-col max-h-[80vh] border border-white/20">
                 <div className="p-6 border-b border-gray-50 flex items-center justify-between bg-white shrink-0">
                     <div className="flex items-center gap-3">
                         <div className="w-12 h-12 bg-cyan-50 rounded-2xl flex items-center justify-center text-cyan-600">
@@ -1128,10 +1154,10 @@ export default function FinancePage() {
             </SlideIn>
 
             {/* Collections Modal */}
-            <FadeIn show={isCollectionsOpen} className="fixed inset-0 z-[100]">
+            <FadeIn show={isCollectionsOpen} className="fixed inset-0 z-[150]">
                 <div onClick={() => setIsCollectionsOpen(false)} className="absolute inset-0 bg-slate-900/60 backdrop-blur-md" />
             </FadeIn>
-            <SlideIn show={isCollectionsOpen} className="fixed top-[10%] left-1/2 -translate-x-1/2 w-[92%] sm:w-[95%] max-w-4xl bg-white rounded-[40px] shadow-2xl z-[101] overflow-hidden flex flex-col max-h-[80vh] border border-white/20">
+            <SlideIn show={isCollectionsOpen} className="fixed top-[10%] left-1/2 -translate-x-1/2 w-[92%] sm:w-[95%] max-w-4xl bg-white rounded-[40px] shadow-2xl z-[151] overflow-hidden flex flex-col max-h-[80vh] border border-white/20">
                 <div className="p-6 border-b border-gray-50 flex items-center justify-between bg-white shrink-0">
                     <div className="flex items-center gap-3">
                         <div className="w-12 h-12 bg-purple-50 rounded-2xl flex items-center justify-center text-purple-600">
@@ -1172,10 +1198,10 @@ export default function FinancePage() {
             </SlideIn>
 
             {/* Exemptions Modal */}
-            <FadeIn show={isExemptionsOpen} className="fixed inset-0 z-[100]">
+            <FadeIn show={isExemptionsOpen} className="fixed inset-0 z-[150]">
                 <div onClick={() => setIsExemptionsOpen(false)} className="absolute inset-0 bg-slate-900/60 backdrop-blur-md" />
             </FadeIn>
-            <SlideIn show={isExemptionsOpen} className="fixed top-[10%] left-1/2 -translate-x-1/2 w-[92%] sm:w-[95%] max-w-4xl bg-white rounded-[40px] shadow-2xl z-[101] overflow-hidden flex flex-col max-h-[80vh] border border-white/20">
+            <SlideIn show={isExemptionsOpen} className="fixed top-[10%] left-1/2 -translate-x-1/2 w-[92%] sm:w-[95%] max-w-4xl bg-white rounded-[40px] shadow-2xl z-[151] overflow-hidden flex flex-col max-h-[80vh] border border-white/20">
                 <div className="p-6 border-b border-gray-50 flex items-center justify-between bg-white shrink-0">
                     <div className="flex items-center gap-3">
                         <div className="w-12 h-12 bg-teal-50 rounded-2xl flex items-center justify-center text-teal-600">
@@ -1216,10 +1242,10 @@ export default function FinancePage() {
             </SlideIn>
 
             {/* Deductions Modal */}
-            <FadeIn show={isDeductionsOpen} className="fixed inset-0 z-[100]">
+            <FadeIn show={isDeductionsOpen} className="fixed inset-0 z-[150]">
                 <div onClick={() => setIsDeductionsOpen(false)} className="absolute inset-0 bg-slate-900/60 backdrop-blur-md" />
             </FadeIn>
-            <SlideIn show={isDeductionsOpen} className="fixed top-[10%] left-1/2 -translate-x-1/2 w-[92%] sm:w-[95%] max-w-4xl bg-white rounded-[40px] shadow-2xl z-[101] overflow-hidden flex flex-col max-h-[80vh] border border-white/20">
+            <SlideIn show={isDeductionsOpen} className="fixed top-[10%] left-1/2 -translate-x-1/2 w-[92%] sm:w-[95%] max-w-4xl bg-white rounded-[40px] shadow-2xl z-[151] overflow-hidden flex flex-col max-h-[80vh] border border-white/20">
                 <div className="p-6 border-b border-gray-50 flex items-center justify-between bg-white shrink-0">
                     <div className="flex items-center gap-3">
                         <div className="w-12 h-12 bg-red-50 rounded-2xl flex items-center justify-center text-red-600">
@@ -1241,29 +1267,51 @@ export default function FinancePage() {
                         </div>
                     ) : (
                         teacherAnalysis.deductionList.map((d) => (
-                            <div key={d.teacherId} className="bg-white rounded-2xl p-4 border border-gray-100 shadow-sm flex items-center justify-between">
-                                <div className="text-right">
-                                    <p className="font-black text-gray-900 text-sm">{d.teacherName}</p>
-                                    <p className="text-[10px] text-gray-400 font-bold">غياب: {d.absenceDays}ي | يدوي: {d.manualDays}ي</p>
+                            <div key={d.teacherId} className="bg-white rounded-2xl p-4 border border-gray-100 shadow-sm flex items-center justify-between gap-3">
+                                <div className="text-right min-w-0">
+                                    <p className="font-black text-gray-900 text-sm truncate">{d.teacherName}</p>
+                                    <p className="text-[10px] text-gray-400 font-bold mt-0.5">
+                                        غياب: {d.absenceDays}ي ({d.autoDeductions.toLocaleString()} ج.م) | يدوي: {d.manualDeductions.toLocaleString()} ج.م
+                                        {d.paidAmount === 0 && <span className="text-amber-600 mr-1.5">· لم يُصرف بعد</span>}
+                                    </p>
                                 </div>
-                                <p className="text-lg font-black text-red-600 font-sans">{d.amount.toLocaleString()} <span className="text-[9px]">ج.م</span></p>
+                                <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+                                    <div className="bg-red-50/80 border border-red-100 rounded-xl px-2.5 py-1.5 text-center">
+                                        <span className="text-[9px] font-bold text-red-500 block">الخصم الفعلي</span>
+                                        <span className="text-sm sm:text-base font-black text-red-600 font-sans whitespace-nowrap">{d.actualAmount.toLocaleString()} <span className="text-[9px]">ج.م</span></span>
+                                    </div>
+                                    <div className="bg-emerald-50/80 border border-emerald-100 rounded-xl px-2.5 py-1.5 text-center">
+                                        <span className="text-[9px] font-bold text-emerald-600 block">تم التجاوز عنه</span>
+                                        <span className="text-sm sm:text-base font-black text-emerald-700 font-sans whitespace-nowrap">{d.waivedAmount.toLocaleString()} <span className="text-[9px]">ج.م</span></span>
+                                    </div>
+                                </div>
                             </div>
                         ))
                     )}
                 </div>
                 <div className="p-6 bg-gray-50/50 border-t border-gray-50 shrink-0">
-                    <div className="flex items-center justify-between">
-                        <div className="text-2xl font-black text-red-600 font-sans">{totalGlobalDeductions.toLocaleString()} <span className="text-sm">ج.م</span></div>
-                        <p className="text-xs font-black text-gray-400">إجمالي الخصومات</p>
+                    <div className="flex items-center justify-between gap-4">
+                        <div className="flex items-center gap-4">
+                            <div>
+                                <p className="text-[10px] font-black text-gray-400">إجمالي الخصم الفعلي</p>
+                                <div className="text-xl sm:text-2xl font-black text-red-600 font-sans">{teacherAnalysis.totalActualDeductions.toLocaleString()} <span className="text-xs">ج.م</span></div>
+                            </div>
+                            <div className="h-8 w-px bg-gray-200" />
+                            <div>
+                                <p className="text-[10px] font-black text-gray-400">إجمالي التجاوز</p>
+                                <div className="text-xl sm:text-2xl font-black text-emerald-600 font-sans">{teacherAnalysis.totalWaivedDeductions.toLocaleString()} <span className="text-xs">ج.م</span></div>
+                            </div>
+                        </div>
+                        <p className="text-xs font-black text-gray-400 hidden sm:block">ملخص الخصومات</p>
                     </div>
                 </div>
             </SlideIn>
 
             {/* Delivery Deficit Modal */}
-            <FadeIn show={isDeliveryDeficitOpen} className="fixed inset-0 z-[100]">
+            <FadeIn show={isDeliveryDeficitOpen} className="fixed inset-0 z-[150]">
                 <div onClick={() => setIsDeliveryDeficitOpen(false)} className="absolute inset-0 bg-slate-900/60 backdrop-blur-md" />
             </FadeIn>
-            <SlideIn show={isDeliveryDeficitOpen} className="fixed top-[10%] left-1/2 -translate-x-1/2 w-[92%] sm:w-[95%] max-w-4xl bg-white rounded-[40px] shadow-2xl z-[101] overflow-hidden flex flex-col max-h-[80vh] border border-white/20">
+            <SlideIn show={isDeliveryDeficitOpen} className="fixed top-[10%] left-1/2 -translate-x-1/2 w-[92%] sm:w-[95%] max-w-4xl bg-white rounded-[40px] shadow-2xl z-[151] overflow-hidden flex flex-col max-h-[80vh] border border-white/20">
                 <div className="p-6 border-b border-gray-50 flex items-center justify-between bg-white shrink-0">
                     <div className="flex items-center gap-3">
                         <div className="w-12 h-12 bg-rose-50 rounded-2xl flex items-center justify-center text-rose-600">
@@ -1308,10 +1356,10 @@ export default function FinancePage() {
             </SlideIn>
 
             {/* Profit Breakdown Modal: نصيب المدير من كل مدرس شراكة هذا الشهر */}
-            <FadeIn show={isProfitBreakdownOpen} className="fixed inset-0 z-[100]">
+            <FadeIn show={isProfitBreakdownOpen} className="fixed inset-0 z-[150]">
                 <div onClick={() => setIsProfitBreakdownOpen(false)} className="absolute inset-0 bg-slate-900/60 backdrop-blur-md" />
             </FadeIn>
-            <SlideIn show={isProfitBreakdownOpen} className="fixed top-[10%] left-1/2 -translate-x-1/2 w-[92%] sm:w-[95%] max-w-4xl bg-white rounded-[40px] shadow-2xl z-[101] overflow-hidden flex flex-col max-h-[80vh] border border-white/20">
+            <SlideIn show={isProfitBreakdownOpen} className="fixed top-[10%] left-1/2 -translate-x-1/2 w-[92%] sm:w-[95%] max-w-4xl bg-white rounded-[40px] shadow-2xl z-[151] overflow-hidden flex flex-col max-h-[80vh] border border-white/20">
                 <div className="p-6 border-b border-gray-50 flex items-center justify-between bg-white shrink-0">
                     <div className="flex items-center gap-3">
                         <div className="w-12 h-12 bg-green-50 rounded-2xl flex items-center justify-center text-green-700">
@@ -1373,10 +1421,10 @@ export default function FinancePage() {
             </SlideIn>
 
             {/* Expenses Breakdown Modal: تفصيل إجمالي المصروفات هذا الشهر حسب المدرس/الفئة */}
-            <FadeIn show={isExpensesBreakdownOpen} className="fixed inset-0 z-[100]">
+            <FadeIn show={isExpensesBreakdownOpen} className="fixed inset-0 z-[150]">
                 <div onClick={() => setIsExpensesBreakdownOpen(false)} className="absolute inset-0 bg-slate-900/60 backdrop-blur-md" />
             </FadeIn>
-            <SlideIn show={isExpensesBreakdownOpen} className="fixed top-[10%] left-1/2 -translate-x-1/2 w-[92%] sm:w-[95%] max-w-4xl bg-white rounded-[40px] shadow-2xl z-[101] overflow-hidden flex flex-col max-h-[80vh] border border-white/20">
+            <SlideIn show={isExpensesBreakdownOpen} className="fixed top-[10%] left-1/2 -translate-x-1/2 w-[92%] sm:w-[95%] max-w-4xl bg-white rounded-[40px] shadow-2xl z-[151] overflow-hidden flex flex-col max-h-[80vh] border border-white/20">
                 <div className="p-6 border-b border-gray-50 flex items-center justify-between bg-white shrink-0">
                     <div className="flex items-center gap-3">
                         <div className="w-12 h-12 bg-red-50 rounded-2xl flex items-center justify-center text-red-600">
@@ -1600,8 +1648,8 @@ export default function FinancePage() {
                                     <p className="text-lg font-black text-teal-600 font-sans">{totalGlobalExempted.toLocaleString()} <span className="text-[8px]">ج.م</span></p>
                                 </button>
                                 <button onClick={() => setIsDeductionsOpen(true)} className="p-4 bg-red-50/50 rounded-2xl border border-red-100/50 hover:border-red-300 hover:shadow-sm transition-all text-right w-full">
-                                    <p className="text-[10px] font-bold text-gray-400 mb-1">الخصومات</p>
-                                    <p className="text-lg font-black text-red-600 font-sans">{totalGlobalDeductions.toLocaleString()} <span className="text-[8px]">ج.م</span></p>
+                                    <p className="text-[10px] font-bold text-gray-400 mb-1">الخصومات الفعلية</p>
+                                    <p className="text-lg font-black text-red-600 font-sans">{teacherAnalysis.totalActualDeductions.toLocaleString()} <span className="text-[8px]">ج.م</span></p>
                                 </button>
                                 <button onClick={() => setIsSalaryStatusOpen(true)} className="p-4 bg-emerald-50/50 rounded-2xl border border-emerald-100/50 hover:border-emerald-300 hover:shadow-sm transition-all text-right w-full">
                                     <p className="text-[10px] font-bold text-gray-400 mb-1">الرواتب</p>
