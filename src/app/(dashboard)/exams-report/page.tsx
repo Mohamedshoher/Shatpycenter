@@ -91,7 +91,7 @@ export default function ExamsReportPage() {
     const [selectedExamType, setSelectedExamType] = useState('new'); // نوع الاختبار (جديد، قريب، بعيد)
     const [examsLimit] = useState('1'); // الحد الأدنى للاختبارات (لتبويب الأكثر اختباراً)
     const [performanceFilter, setPerformanceFilter] = useState<'all' | 'new' | 'near' | 'far' | 'none'>('all'); // فلتر تبويب الأداء
-    const [performanceTypeFilter, setPerformanceTypeFilter] = useState<'all' | 'quran' | 'talqeen' | 'noor' | 'tajweed'>('all'); // فلتر نوع المجموعة
+    const [performanceTypeFilter, setPerformanceTypeFilter] = useState<'all' | 'quran' | 'talqeen' | 'noor' | 'tajweed' | 'readings'>('all'); // فلتر نوع المجموعة
 
     const [selectedRemainingCount, setSelectedRemainingCount] = useState('all'); // فلتر عدد الاختبارات المتبقية (3، 2، 1)
     const [minSessionsFilter, setMinSessionsFilter] = useState(''); // فلتر "لم يختبروا": عدد حصص الحضور (على الأقل)
@@ -300,6 +300,7 @@ export default function ExamsReportPage() {
                 if (performanceTypeFilter === 'talqeen') return name.includes('تلقين');
                 if (performanceTypeFilter === 'noor') return name.includes('نور بيان') || name.includes('نور البيان');
                 if (performanceTypeFilter === 'tajweed') return name.includes('تجويد');
+                if (performanceTypeFilter === 'readings') return name.includes('القراءات');
                 return true;
             });
         }
@@ -856,7 +857,7 @@ export default function ExamsReportPage() {
                                         <div className="relative">
                                             <select
                                                 value={performanceTypeFilter}
-                                                onChange={(e) => setPerformanceTypeFilter(e.target.value as 'all' | 'quran' | 'talqeen' | 'noor' | 'tajweed')}
+                                                onChange={(e) => setPerformanceTypeFilter(e.target.value as 'all' | 'quran' | 'talqeen' | 'noor' | 'tajweed' | 'readings')}
                                                 className="appearance-none bg-white border border-gray-100 px-3 md:px-5 py-1.5 md:py-2 pr-2 md:pr-3 rounded-lg md:rounded-xl text-[9px] md:text-sm font-bold text-gray-600 focus:outline-none text-right cursor-pointer"
                                             >
                                                 <option value="all">كل المجموعات</option>
@@ -864,6 +865,7 @@ export default function ExamsReportPage() {
                                                 <option value="talqeen">تلقين</option>
                                                 <option value="noor">نور البيان</option>
                                                 <option value="tajweed">تجويد</option>
+                                                <option value="readings">القراءات</option>
                                             </select>
                                             <ChevronDown size={12} className="absolute left-2 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
                                         </div>

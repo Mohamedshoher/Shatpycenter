@@ -71,7 +71,7 @@ const TermContent = ({ content }: { content: string }) => {
     );
 };
 
-const SECTIONS = ['قرآن', 'تلقين', 'نور بيان', 'تجويد'] as const;
+const SECTIONS = ['قرآن', 'تلقين', 'نور بيان', 'تجويد', 'القراءات'] as const;
 
 const scopeBadge = (term: AgreementTerm) => {
     if (term.scope === 'teacher') return 'نسخة خاصة بهذا المعلم';

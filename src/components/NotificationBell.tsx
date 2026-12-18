@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useRef, useEffect, memo } from 'react';
+import { useState, useRef, useEffect, useCallback, memo } from 'react';
+import { createPortal } from 'react-dom';
 import Bell from 'lucide-react/dist/esm/icons/bell'
 import X from 'lucide-react/dist/esm/icons/x'
 import Check from 'lucide-react/dist/esm/icons/check'
@@ -105,6 +106,9 @@ export default function NotificationBell() {
     const teacherId = user?.teacherId;
     const [isOpen, setIsOpen] = useState(false);
     const dropdownRef = useRef<HTMLDivElement>(null);
+    const buttonRef = useRef<HTMLButtonElement>(null);
+    const panelRef = useRef<HTMLDivElement>(null);
+    const [panelPosition, setPanelPosition] = useState({ top: 64, left: 16 });
 
     const { data: notifications = [] } = useNotifications(teacherId);
     const unreadCount = useUnreadCount(teacherId);
@@ -113,15 +117,40 @@ export default function NotificationBell() {
     const deleteNotificationMutation = useDeleteNotification();
     const clearAllMutation = useClearAllNotifications();
 
+    // نحسب موضع النافذة من الزر نفسه، ونلصق حافتها اليمنى بمحتوى الصفحة حتى لا تذهب تحت القائمة الجانبية
+    const updatePanelPosition = useCallback(() => {
+        const rect = buttonRef.current?.getBoundingClientRect();
+        if (!rect) return;
+        const width = Math.min(380, window.innerWidth * 0.95);
+        const isDesktop = window.innerWidth >= 768;
+        const rawLeft = isDesktop
+            ? rect.right - width
+            : rect.left + rect.width / 2 - width / 2;
+        const left = Math.max(8, Math.min(rawLeft, window.innerWidth - width - 8));
+        const top = isDesktop ? rect.bottom + 8 : 64;
+        setPanelPosition({ top, left });
+    }, []);
+
     useEffect(() => {
         const handleClickOutside = (e: MouseEvent) => {
-            if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
-                setIsOpen(false);
-            }
+            const target = e.target as Node;
+            if (dropdownRef.current?.contains(target)) return;
+            if (panelRef.current?.contains(target)) return;
+            setIsOpen(false);
         };
         document.addEventListener('mousedown', handleClickOutside);
         return () => document.removeEventListener('mousedown', handleClickOutside);
     }, []);
+
+    useEffect(() => {
+        if (!isOpen) return;
+        window.addEventListener('resize', updatePanelPosition);
+        window.addEventListener('scroll', updatePanelPosition, true);
+        return () => {
+            window.removeEventListener('resize', updatePanelPosition);
+            window.removeEventListener('scroll', updatePanelPosition, true);
+        };
+    }, [isOpen, updatePanelPosition]);
 
     const handleMarkAsRead = (id: string) => {
         markAsReadMutation.mutate(id);
@@ -144,7 +173,11 @@ export default function NotificationBell() {
     return (
         <div ref={dropdownRef} className="relative">
             <button
-                onClick={() => setIsOpen(!isOpen)}
+                ref={buttonRef}
+                onClick={() => {
+                    if (!isOpen) updatePanelPosition();
+                    setIsOpen(!isOpen);
+                }}
                 className="p-2 relative hover:bg-gray-100 rounded-full transition-colors text-gray-600"
             >
                 <Bell size={20} />
@@ -155,8 +188,12 @@ export default function NotificationBell() {
                 )}
             </button>
 
-            {isOpen && (
-                <div className="fixed md:absolute top-16 md:top-full left-1/2 -translate-x-1/2 mt-0 md:mt-2 w-[380px] max-w-[95vw] bg-white border border-gray-100 rounded-3xl shadow-2xl z-[999] overflow-hidden animate-in fade-in zoom-in-95 duration-200 origin-top">
+            {isOpen && createPortal(
+                <div
+                    ref={panelRef}
+                    style={{ top: panelPosition.top, left: panelPosition.left }}
+                    className="fixed w-[380px] max-w-[95vw] bg-white border border-gray-100 rounded-3xl shadow-2xl z-[999] overflow-hidden animate-in fade-in zoom-in-95 duration-200 origin-top"
+                >
                     <div className="flex items-center justify-between px-5 py-3 border-b border-gray-50">
                         <h3 className="text-sm font-black text-gray-900">الإشعارات</h3>
                         <div className="flex items-center gap-2">
@@ -204,7 +241,8 @@ export default function NotificationBell() {
                             ))
                         )}
                     </div>
-                </div>
+                </div>,
+                document.body
             )}
         </div>
     );

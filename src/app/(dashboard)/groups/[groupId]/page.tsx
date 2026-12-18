@@ -47,6 +47,7 @@ export default function GroupDetailPage() {
         else if (foundGroup.name.includes('تلقين')) color = 'bg-green-100 text-green-600';
         else if (foundGroup.name.includes('نور بيان')) color = 'bg-orange-100 text-orange-600';
         else if (foundGroup.name.includes('تجويد')) color = 'bg-purple-100 text-purple-600';
+        else if (foundGroup.name.includes('القراءات')) color = 'bg-indigo-100 text-indigo-600';
 
 
         return {

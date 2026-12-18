@@ -6,9 +6,9 @@ import { requireSession } from '@/lib/auth-server';
 // بنود اتفاق العمل بين الإدارة والمعلمين.
 // الأساس: جدول agreement_terms (نسخة عامة افتراضية لكل بند).
 // التخصيص: جدول agreement_term_variants يسمح بإصدار خاص بقسم معين
-// (قرآن/تلقين/نور بيان/تجويد) أو بمعلم واحد بعينه، بأولوية:
+// (قرآن/تلقين/نور بيان/تجويد/القراءات) أو بمعلم واحد بعينه، بأولوية:
 // معلم محدد > قسم > النسخة العامة.
-const SECTION_KEYWORDS = ['قرآن', 'تلقين', 'نور بيان', 'تجويد'];
+const SECTION_KEYWORDS = ['قرآن', 'تلقين', 'نور بيان', 'تجويد', 'القراءات'];
 
 export async function GET(request: NextRequest) {
     const session = await requireSession(request);

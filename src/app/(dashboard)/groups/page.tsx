@@ -52,8 +52,8 @@ export default function GroupsPage() {
 
     const [filters, setFilters] = useState<string[]>(['الكل']);
 
-    // تبويبات القسم: تلقين / نور بيان / قرآن / تجويد، كل قسم لوحده حتى ما يختلطوش ببعض
-    const CATEGORY_TABS = ['تلقين', 'نور بيان', 'قرآن', 'تجويد'];
+    // تبويبات القسم: الجميع (كل الأقسام) / تلقين / نور بيان / قرآن / تجويد / القراءات
+    const CATEGORY_TABS = ['الجميع', 'تلقين', 'نور بيان', 'قرآن', 'تجويد', 'القراءات'];
     // أسماء مختصرة تُعرض على التبويب فقط (المطابقة الفعلية بالاسم الكامل في CATEGORY_TABS)
     const CATEGORY_TAB_LABELS: Record<string, string> = { 'نور بيان': 'نور' };
     const [categoryTab, setCategoryTab] = useState<string>(CATEGORY_TABS[0]);
@@ -149,6 +149,7 @@ export default function GroupsPage() {
             else if (group.name.includes('تلقين')) color = 'bg-green-100 text-green-600';
             else if (group.name.includes('نور بيان')) color = 'bg-orange-100 text-orange-600';
             else if (group.name.includes('تجويد')) color = 'bg-purple-100 text-purple-600';
+            else if (group.name.includes('القراءات')) color = 'bg-indigo-100 text-indigo-600';
 
 
             return {
@@ -182,7 +183,7 @@ export default function GroupsPage() {
         });
     }, [enhancedGroups, user]);
 
-    const matchesCategoryTab = (groupName: string, cat: string) => groupName.includes(cat);
+    const matchesCategoryTab = (groupName: string, cat: string) => cat === 'الجميع' || groupName.includes(cat);
 
     // إجمالي عدد طلاب كل قسم (مش عدد المجموعات) لعرضه كرقم على كل تبويب
     const categoryCounts = useMemo(() => {
@@ -206,8 +207,8 @@ export default function GroupsPage() {
                 }
 
                 return filters.some(f => {
-                    if (f === 'حضور ممتاز') return group.attendancePercentage >= 90;
-                    if (f === 'حضور ضعيف') return group.attendancePercentage > 0 && group.attendancePercentage < 75;
+                    if (f === 'حضور ممتاز') return group.attendancePercentage > 90;
+                    if (f === 'حضور ضعيف') return group.attendancePercentage > 0 && group.attendancePercentage < 70;
                     return false;
                 });
             })();
@@ -338,22 +339,22 @@ export default function GroupsPage() {
                     </div>
                 </div>
 
-                {/* تبويبات الأقسام: تلقين / نور بيان / قرآن / تجويد، كل قسم لوحده حتى ما يختلطوش ببعض.
+                {/* تبويبات الأقسام: الجميع (كل المجموعات) / تلقين / نور بيان / قرآن / تجويد / القراءات.
                     عدد أعمدة = عدد التبويبات (grid) حتى يستحيل انكسارهم لسطر تاني مهما ضاقت الشاشة،
                     وأسماء مختصرة + خط صغير حتى تتسع كلها بجانب بعض */}
-                <div className="max-w-7xl mx-auto mt-3 grid grid-cols-4 gap-1">
+                <div className="max-w-7xl mx-auto mt-3 grid grid-cols-6 gap-1">
                     {CATEGORY_TABS.map((cat) => (
                         <button
                             key={cat}
                             onClick={() => setCategoryTab(cat)}
                             className={cn(
-                                "min-w-0 flex items-center justify-center gap-1 px-1.5 py-1.5 rounded-xl text-[10px] font-black transition-all border",
+                                "min-w-0 flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1 px-1 sm:px-1.5 py-1 sm:py-1.5 rounded-xl text-[9px] sm:text-[10px] font-black leading-none transition-all border",
                                 categoryTab === cat
                                     ? "bg-purple-600 text-white border-purple-600 shadow-md shadow-purple-500/20"
                                     : "bg-white border-gray-100 text-gray-500 hover:border-purple-200 hover:text-purple-600"
                             )}
                         >
-                            <span className="truncate">{CATEGORY_TAB_LABELS[cat] ?? cat}</span>
+                            <span className="max-w-full truncate">{CATEGORY_TAB_LABELS[cat] ?? cat}</span>
                             <span className={cn(
                                 "shrink-0 text-[8px] px-1 py-0.5 rounded-full font-bold",
                                 categoryTab === cat ? "bg-white/25 text-white" : "bg-gray-100 text-gray-400"
@@ -380,7 +381,7 @@ export default function GroupsPage() {
                             >
                                     <div className="flex justify-between items-start gap-2 relative">
                                         <Link href={`/groups/${group.id}`} className="min-w-0 flex-1">
-                                            <h3 className="font-black text-[#1e293b] text-lg group-hover:text-purple-600 transition-colors truncate">
+                                            <h3 className="font-black text-gray-900 text-lg group-hover:text-purple-600 transition-colors truncate">
                                                 {group.name}
                                             </h3>
                                         </Link>
@@ -439,8 +440,8 @@ export default function GroupsPage() {
                                                 {group.count > 0 && attendanceMap && (
                                                     <span className={cn(
                                                         "text-[10px] font-black px-3 py-1 rounded-full border shrink-0",
-                                                        group.attendancePercentage >= 90 ? "bg-green-50 text-green-600 border-green-100" :
-                                                            group.attendancePercentage >= 75 ? "bg-blue-50 text-blue-600 border-blue-100" :
+                                                        group.attendancePercentage > 90 ? "bg-green-50 text-green-600 border-green-100" :
+                                                            group.attendancePercentage >= 70 ? "bg-blue-50 text-blue-600 border-blue-100" :
                                                                 "bg-red-50 text-red-600 border-red-100"
                                                     )}>
                                                         {group.attendancePercentage}% حضور
