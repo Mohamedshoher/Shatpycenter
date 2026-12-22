@@ -1,9 +1,10 @@
 "use client";
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuthStore } from '@/store/useAuthStore';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { getNotesPage, replyToNote, deleteStudentNote, markNoteAsRead } from '@/features/students/services/recordsService';
 import { getStudentById, updateStudent } from '@/features/students/services/studentService';
 import EditStudentModal from '@/features/students/components/EditStudentModal';
@@ -68,11 +69,22 @@ export default function StudentNotesPage() {
     const { user } = useAuthStore();
     const queryClient = useQueryClient();
     const { archiveStudent } = useStudents();
+    const router = useRouter();
+    const pathname = usePathname();
+    const searchParams = useSearchParams();
     const teacherId = user?.role === 'teacher' ? user.teacherId : undefined;
 
     const [teacherMenuOpen, setTeacherMenuOpen] = useState(false);
     const [selectedTeacher, setSelectedTeacher] = useState<string>('');
-    const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
+    const [statusFilter, setStatusFilter] = useState<StatusFilter>(searchParams.get('status') === 'unread' ? 'unread' : 'all');
+
+    // افتح صفحة غير المقروء عند القدوم من رابط جانبي مثل /notes?status=unread
+    useEffect(() => {
+        if (searchParams.get('status') === 'unread') {
+            setStatusFilter('unread');
+            router.replace(pathname);
+        }
+    }, [pathname, router, searchParams]);
     const [replyFilter, setReplyFilter] = useState<ReplyFilter>('all');
     const [replyingTo, setReplyingTo] = useState<string | null>(null);
     const [replyText, setReplyText] = useState('');
@@ -145,6 +157,7 @@ export default function StudentNotesPage() {
 
     const refresh = () => {
         queryClient.invalidateQueries({ queryKey: ['student-notes-page'] });
+        queryClient.invalidateQueries({ queryKey: ['student-notes-unread-count'] });
         queryClient.invalidateQueries({ queryKey: ['dashboard'] });
     };
 

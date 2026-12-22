@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import Image from 'next/image';
 import { usePathname } from 'next/navigation';
+import { useQuery } from '@tanstack/react-query';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useUIStore } from '@/store/useUIStore';
 import { useThemeStore } from '@/store/useThemeStore';
@@ -20,7 +21,6 @@ import Archive from 'lucide-react/dist/esm/icons/archive'
 import Zap from 'lucide-react/dist/esm/icons/zap'
 import UserCheck from 'lucide-react/dist/esm/icons/user-check'
 import CalendarClock from 'lucide-react/dist/esm/icons/calendar-clock';
-import RefreshCw from 'lucide-react/dist/esm/icons/refresh-cw';
 import BarChart3 from 'lucide-react/dist/esm/icons/bar-chart-3';
 import MessageCircle from 'lucide-react/dist/esm/icons/message-circle';
 import MessageSquare from 'lucide-react/dist/esm/icons/message-square';
@@ -30,6 +30,7 @@ import { FadeIn } from '@/components/ui/transition';
 import { logout } from '@/features/auth/services/authService';
 import { useMessagingStore } from '@/features/messaging/store/useMessagingStore';
 import { useRouter } from 'next/navigation';
+import { getNotesPage } from '@/features/students/services/recordsService';
 
 export default function Sidebar() {
     const { user, setUser } = useAuthStore();
@@ -37,6 +38,18 @@ export default function Sidebar() {
     const { theme, toggleTheme } = useThemeStore();
     const pathname = usePathname();
     const router = useRouter();
+
+    // عدد ملحوظات الطلاب غير المقروءة (يظهر كبادج على بند "ملحوظات الطلاب")
+    const teacherId = user?.role === 'teacher' ? user.teacherId : undefined;
+    const canSeeNotes = !!user && ['director', 'supervisor', 'teacher', 'schedule_secretary'].includes(user.role);
+    const { data: unreadNotes = [] } = useQuery({
+        queryKey: ['student-notes-unread-count', teacherId ?? 'all'],
+        queryFn: () => getNotesPage({ teacherId, isRead: false }),
+        enabled: canSeeNotes,
+        staleTime: 1000 * 30,
+        refetchInterval: 1000 * 60,
+    });
+    const unreadNotesCount = Array.isArray(unreadNotes) ? unreadNotes.length : 0;
 
     const handleLogout = async () => {
         await logout();
@@ -95,7 +108,7 @@ export default function Sidebar() {
             roles: ['director']
         },
         {
-            label: 'تحليل المواعيد',
+            label: 'المواعيد',
             href: '/schedules',
             icon: CalendarClock,
             roles: ['director', 'supervisor', 'teacher', 'schedule_secretary']
@@ -110,12 +123,6 @@ export default function Sidebar() {
             label: 'تقارير الاختبارات',
             href: '/exams-report',
             icon: FileText,
-            roles: ['director', 'supervisor', 'teacher']
-        },
-        {
-            label: 'دورة الاختبارات',
-            href: '/exam-cycle',
-            icon: RefreshCw,
             roles: ['director', 'supervisor', 'teacher']
         },
         {
@@ -226,10 +233,12 @@ export default function Sidebar() {
 
                             const isActive = isExactMatch || (isSubMatch && !hasMoreSpecificMatch);
 
+                            const noteBadge = item.href === '/notes' && unreadNotesCount > 0 ? unreadNotesCount : 0;
+                            const href = noteBadge > 0 ? '/notes?status=unread' : item.href;
                             return (
                                 <Link
                                     key={item.href}
-                                    href={item.href}
+                                    href={href}
                                     onClick={() => setSidebarOpen(false)} // Close on mobile navigation
                                     className={cn(
                                         "items-center gap-3 px-4 py-2.5 rounded-xl text-xs font-bold transition-all duration-200",
@@ -239,8 +248,23 @@ export default function Sidebar() {
                                             : "text-gray-600 hover:bg-blue-50 hover:text-blue-700"
                                     )}
                                 >
-                                    <Icon size={18} className={cn(isActive ? "text-white" : "text-gray-400")} />
-                                    <span>{item.label}</span>
+                                    <div className="relative shrink-0">
+                                        <Icon size={18} className={cn(isActive ? "text-white" : "text-gray-400")} />
+                                        {noteBadge > 0 && (
+                                            <span className="absolute -top-1.5 -left-1.5 min-w-[16px] h-[16px] px-0.5 rounded-full bg-red-500 text-white text-[9px] font-black leading-none flex items-center justify-center border-2 border-white">
+                                                {noteBadge > 99 ? '99+' : noteBadge}
+                                            </span>
+                                        )}
+                                    </div>
+                                    <span className="flex-1">{item.label}</span>
+                                    {noteBadge > 0 && (
+                                        <span className={cn(
+                                            "shrink-0 min-w-[20px] h-5 px-1.5 rounded-full text-[10px] font-black flex items-center justify-center",
+                                            isActive ? "bg-white/20 text-white" : "bg-red-100 text-red-600"
+                                        )}>
+                                            {noteBadge > 99 ? '+99' : noteBadge}
+                                        </span>
+                                    )}
                                 </Link>
                             );
                         })}
