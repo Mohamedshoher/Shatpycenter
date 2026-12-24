@@ -37,6 +37,6 @@ export const config = {
          * - favicon.ico (favicon file)
          * - manifest.json / icons (PWA)
          */
-        '/((?!api|_next/static|_next/image|favicon.ico|manifest.json|icon-).*)',
+        '/((?!api|_next/static|_next/image|favicon.ico|manifest.json|icon-|icon\\.png|apple-touch-icon\\.png).*)',
     ],
 };
